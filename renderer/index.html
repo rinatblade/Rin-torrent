@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; script-src 'self'; connect-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rin-torrent</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+  </div>
+
+  <div class="app">
+    <header class="top">
+      <div class="brand"><span class="logo">R</span><span class="brand-name">Rin-torrent</span></div>
+
+      <form id="searchForm" class="search" autocomplete="off">
+        <input id="q" type="search" placeholder="Название фильма, сериала, программы или игры" aria-label="Поиск" autofocus>
+        <button id="goBtn" class="btn primary" type="submit">Найти</button>
+      </form>
+
+      <nav class="tabs" aria-label="Разделы">
+        <button type="button" data-tab="search" class="active">Поиск</button>
+        <button type="button" data-tab="downloads">Загрузки <span id="dlBadge" class="badge" hidden>0</span></button>
+        <button type="button" data-tab="settings">Настройки</button>
+      </nav>
+    </header>
+
+    <main>
+      <section id="tab-search" class="tab active">
+        <div id="statusBar" class="status-bar"></div>
+        <div id="searching" class="searching" hidden><span class="spin"></span>Ищу по всем трекерам…</div>
+        <div id="results" class="results"></div>
+        <div id="empty" class="empty"></div>
+      </section>
+
+      <section id="tab-downloads" class="tab">
+        <div id="dlList" class="dl-list"></div>
+        <div id="dlEmpty" class="empty">
+          <h2>Пока ничего не скачивается</h2>
+          <p>Найдите фильм, сериал или программу и нажмите «Скачать» — закачка начнётся сама.</p>
+        </div>
+      </section>
+
+      <section id="tab-settings" class="tab">
+        <div class="settings">
+          <section class="panel">
+            <h3>Папка для закачек</h3>
+            <div class="folder">
+              <code id="dirPath"></code>
+              <button class="btn" id="pickDir" type="button">Выбрать папку…</button>
+              <button class="btn ghost" id="openDir" type="button">Открыть</button>
+            </div>
+            <p class="hint">Новые закачки сохраняются сюда. Уже начатые остаются в своей папке.</p>
+          </section>
+
+          <section class="panel">
+            <h3>Тема</h3>
+            <p class="hint">Тёмные, с анимированным градиентом</p>
+            <div class="swatches" id="darkThemes"></div>
+            <p class="hint">Светлые</p>
+            <div class="swatches" id="lightThemes"></div>
+          </section>
+
+          <section class="panel">
+            <h3>Шрифт</h3>
+            <div class="fonts" id="fontGrid"></div>
+          </section>
+
+          <section class="panel">
+            <h3>Поиск</h3>
+            <div class="field-row">
+              <label for="limit">Сколько результатов показывать</label>
+              <input id="limit" type="number" min="5" max="50" step="5">
+            </div>
+            <div class="checks" id="sourceChecks"></div>
+            <div class="field-col">
+              <label for="hosts">Зеркала Rutor, по одному в строке</label>
+              <textarea id="hosts" rows="3" spellcheck="false"></textarea>
+              <p class="hint">Если основной адрес заблокирован, поиск сам пробует следующий по списку.</p>
+            </div>
+            <div class="field-col">
+              <label for="proxy">Прокси для поиска</label>
+              <input id="proxy" type="text" placeholder="socks5://127.0.0.1:1080 или http://127.0.0.1:8080" spellcheck="false">
+              <p class="hint">Нужен, если трекеры закрыты у вашего провайдера. Закачка прокси не использует.</p>
+            </div>
+            <label class="check"><input id="seed" type="checkbox"> Раздавать файлы после завершения закачки</label>
+          </section>
+
+          <section class="panel">
+            <h3>Закрытые трекеры через Jackett или Prowlarr</h3>
+            <p class="hint">Так подключаются RuTracker, Kinozal, NNMClub и другие трекеры с логином, а также казахстанские, если они есть в вашем Jackett. Вставьте адрес Torznab-ленты вместе с ключом API.</p>
+            <div id="torznabList" class="tz-list"></div>
+            <button class="btn" id="addTz" type="button">Добавить индексатор</button>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="themes.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

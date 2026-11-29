@@ -1,0 +1,53 @@
+{
+  "name": "rin-torrent",
+  "productName": "Rin-torrent",
+  "version": "1.0.0",
+  "description": "Rin-torrent — поиск и скачивание торрентов с российских и международных трекеров",
+  "main": "main.js",
+  "author": "Rin",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/engine.test.js",
+    "dist": "electron-builder --win"
+  },
+  "dependencies": {
+    "webtorrent": "^2.5.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "kz.rin.torrent",
+    "productName": "Rin-torrent",
+    "directories": { "output": "dist" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [ "**/*.node" ],
+    "npmRebuild": false,
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        { "target": "nsis", "arch": [ "x64" ] },
+        { "target": "portable", "arch": [ "x64" ] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "Rin-torrent-${version}-setup.exe"
+    },
+    "portable": {
+      "artifactName": "Rin-torrent-${version}-portable.exe"
+    }
+  }
+}
