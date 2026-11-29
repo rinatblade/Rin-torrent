@@ -6,6 +6,9 @@ on:
     branches: [ main, master ]
     tags: [ 'v*' ]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -27,3 +30,12 @@ jobs:
           name: Rin-torrent-windows
           path: |
             dist/*.exe
+      - name: Опубликовать релиз со ссылкой для скачивания
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" dist/*.exe \
+            --title "Rin-torrent, сборка ${{ github.run_number }}" \
+            --notes "Установщик (setup) и portable-версия для Windows 10/11. Portable запускается без установки." \
+            --target "${{ github.sha }}"
