@@ -6,6 +6,8 @@ const fs = require('fs');
 const config = require('./src/engine/config');
 const { runSearch } = require('./src/engine/search');
 const custom = require('./src/engine/custom');
+const novelty = require('./src/engine/novelty');
+const { shortError } = require('./src/engine/util');
 const { Downloader } = require('./src/engine/downloader');
 
 if (!app.requestSingleInstanceLock()) {
@@ -114,7 +116,7 @@ if (!app.requestSingleInstanceLock()) {
       const magnets = items.filter((i) => i.magnet).length;
       return { ok: true, count: items.length, magnets, sample: items[0] ? items[0].title : '' };
     } catch (e) {
-      return { ok: false, error: require('./src/engine/util').shortError(e) };
+      return { ok: false, error: shortError(e) };
     }
   });
 
@@ -122,6 +124,65 @@ if (!app.requestSingleInstanceLock()) {
     const f = path.join(app.getPath('userData'), 'rin-torrent.log');
     if (!fs.existsSync(f)) fs.writeFileSync(f, '');
     return shell.openPath(f);
+  });
+
+
+  // ── Новинки ──────────────────────────────────────────
+  const posterFile = () => path.join(app.getPath('userData'), 'posters.json');
+  let posterCache = {};            // страница раздачи -> адрес постера
+  let posterSaveTimer = null;
+  const noveltyLists = new Map();  // раздел -> { at, groups }
+  let posterRun = 0;
+
+  function loadPosterCache() {
+    try { posterCache = JSON.parse(fs.readFileSync(posterFile(), 'utf8')) || {}; } catch { posterCache = {}; }
+  }
+  function savePosterCache() {
+    clearTimeout(posterSaveTimer);
+    posterSaveTimer = setTimeout(() => {
+      try {
+        const keys = Object.keys(posterCache);
+        if (keys.length > 1500) for (const k of keys.slice(0, keys.length - 1500)) delete posterCache[k];
+        fs.writeFileSync(posterFile(), JSON.stringify(posterCache), 'utf8');
+      } catch { /* кэш не критичен */ }
+    }, 1500);
+  }
+
+  // Постеры подгружаются в фоне по 4 за раз, карточки появляются сразу
+  async function fillPosters(catKey, groups) {
+    const run = ++posterRun;
+    const queue = groups.filter((g) => !g.poster && g.versions[0] && g.versions[0].pageUrl);
+    const ctx = { fetch: (u, o) => net.fetch(u, o), cfg: settings };
+    const worker = async () => {
+      while (queue.length && run === posterRun) {
+        const g = queue.shift();
+        const pageUrl = g.versions[0].pageUrl;
+        try {
+          const poster = await novelty.resolvePoster(ctx, pageUrl);
+          posterCache[pageUrl] = poster;
+          if (poster) { g.poster = poster; send('novelty:poster', { cat: catKey, key: g.key, poster }); }
+          savePosterCache();
+        } catch { /* страница не открылась: попробуем при следующем открытии раздела */ }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+  }
+
+  ipcMain.handle('novelty:load', async (_e, catKey, force) => {
+    try {
+      const cached = noveltyLists.get(catKey);
+      if (!force && cached && Date.now() - cached.at < 15 * 60 * 1000) {
+        fillPosters(catKey, cached.groups);
+        return { groups: cached.groups };
+      }
+      const groups = await novelty.loadCategory(catKey, { fetch: (u, o) => net.fetch(u, o), cfg: settings });
+      for (const g of groups) g.poster = (g.versions[0] && posterCache[g.versions[0].pageUrl]) || '';
+      noveltyLists.set(catKey, { at: Date.now(), groups });
+      fillPosters(catKey, groups);
+      return { groups };
+    } catch (e) {
+      return { error: shortError(e) };
+    }
   });
 
   ipcMain.handle('dl:add', async (_e, item) => {
@@ -179,6 +240,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     settings = config.load(settingsFile());
+    loadPosterCache();
     await applyProxy();
     downloader = new Downloader({
       fetch: (u, o) => net.fetch(u, o),

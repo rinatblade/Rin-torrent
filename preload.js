@@ -26,6 +26,9 @@ contextBridge.exposeInMainWorld('rin', {
   openFolder: (id) => call('dl:open', id),
   onDownloads: (cb) => on('dl:update', cb),
 
+  loadNovelty: (cat, force) => call('novelty:load', cat, force),
+  onPoster: (cb) => on('novelty:poster', cb),
+
   testTracker: (entry, query) => call('tracker:test', entry, query),
   openLog: () => call('log:open'),
 

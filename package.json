@@ -8,7 +8,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/engine.test.js test/custom.test.js",
+    "test": "node --test test/engine.test.js test/custom.test.js test/novelty.test.js",
     "dist": "electron-builder --win --publish never"
   },
   "dependencies": {

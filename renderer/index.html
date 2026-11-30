@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; script-src 'self'; connect-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: http: https:; script-src 'self'; connect-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Rin-torrent</title>
   <link rel="stylesheet" href="style.css">
@@ -23,6 +23,7 @@
 
       <nav class="tabs" aria-label="Разделы">
         <button type="button" data-tab="search" class="active">Поиск</button>
+        <button type="button" data-tab="new">Новинки</button>
         <button type="button" data-tab="downloads">Загрузки <span id="dlBadge" class="badge" hidden>0</span></button>
         <button type="button" data-tab="settings">Настройки</button>
       </nav>
@@ -34,6 +35,17 @@
         <div id="searching" class="searching" hidden><span class="spin"></span>Ищу по всем трекерам…</div>
         <div id="results" class="results"></div>
         <div id="empty" class="empty"></div>
+      </section>
+
+      <section id="tab-new" class="tab">
+        <div id="newCats" class="cats" role="tablist" aria-label="Разделы новинок"></div>
+        <div class="new-bar">
+          <span id="newCount" class="muted"></span>
+          <button class="btn small ghost" id="newRefresh" type="button">Обновить список</button>
+        </div>
+        <div id="newLoading" class="searching" hidden><span class="spin"></span>Собираю новинки…</div>
+        <div id="newGrid" class="ngrid"></div>
+        <div id="newEmpty" class="empty"></div>
       </section>
 
       <section id="tab-downloads" class="tab">

@@ -92,6 +92,7 @@
   function switchTab(name) {
     $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     $$('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
+    if (name === 'new' && !noveltyCat) openNovelty('foreign-movies');
   }
 
   async function save(patch) {
@@ -265,6 +266,118 @@
     $('#dlEmpty').hidden = list.length > 0;
   }
 
+
+  // ───────── новинки ─────────
+
+  const NOVELTY = [
+    { key: 'foreign-movies', title: 'Новые зарубежные фильмы', sub: '2025–26' },
+    { key: 'ru-movies', title: 'Новые российские фильмы', sub: '2025–26' },
+    { key: 'foreign-series', title: 'Новые зарубежные сериалы', sub: '2025–26' },
+    { key: 'ru-series', title: 'Новые российские сериалы', sub: '2025–26' },
+  ];
+  let noveltyCat = '';
+  let noveltyRun = 0;
+  const noveltyCards = new Map();
+
+  function buildNoveltyCats() {
+    const box = $('#newCats');
+    for (const c of NOVELTY) {
+      box.append(h('button', {
+        class: 'cat', type: 'button', role: 'tab', 'data-cat': c.key,
+        onclick: () => openNovelty(c.key),
+      }, h('span', { class: 'cat-title', text: c.title }), h('span', { class: 'cat-sub', text: c.sub })));
+    }
+    $('#newRefresh').addEventListener('click', () => { if (noveltyCat) openNovelty(noveltyCat, true); });
+  }
+
+  function setPoster(card, url) {
+    const img = $('.poster-img', card);
+    if (!img || !url) return;
+    img.addEventListener('error', () => img.remove(), { once: true });
+    img.addEventListener('load', () => img.classList.add('ready'), { once: true });
+    img.src = url;
+  }
+
+  async function startVersion(g, v, card) {
+    const mark = () => { card.classList.add('started'); $('.poster-state', card).textContent = 'Скачивается'; };
+    if (v.hash && startedHashes.has(v.hash)) { toast('Эта раздача уже в загрузках'); mark(); return; }
+    card.classList.add('busy');
+    const res = await rin.add({ title: v.title, magnet: v.magnet, torrentUrl: v.torrentUrl, pageUrl: v.pageUrl });
+    card.classList.remove('busy');
+    if (res.ok) {
+      if (v.hash) startedHashes.add(v.hash);
+      mark();
+      toast(res.duplicate ? 'Эта раздача уже в загрузках' : `Загрузка началась: ${g.title}`);
+    } else {
+      toast(res.error || 'Не удалось начать загрузку', 'error');
+    }
+  }
+
+  function noveltyCard(g) {
+    const v = g.versions[0];
+    const hue = hueOf(g.title);
+    const img = h('img', { class: 'poster-img', alt: '', referrerpolicy: 'no-referrer', draggable: 'false' });
+    const poster = h('div', { class: 'poster', style: `--h:${hue}` },
+      h('div', { class: 'poster-ph' }, h('span', { text: (g.title.match(/[A-Za-zА-Яа-я0-9]/) || ['?'])[0].toUpperCase() })),
+      img,
+      h('span', { class: 'badge-q' + (v.quality === 'CAM' ? ' cam' : ''), text: v.quality }),
+      h('span', { class: 'badge-sz', text: fmtBytes(v.size) }),
+      h('span', { class: 'badge-sd', title: 'Сидов (раздающих)', text: '▲ ' + v.seeds }),
+      h('span', { class: 'poster-state', text: 'Скачать' }));
+
+    const main = h('button', { class: 'ncard-main', type: 'button', title: 'Нажмите, чтобы сразу начать скачивание' },
+      poster,
+      h('span', { class: 'ntitle', text: g.title }),
+      g.original ? h('span', { class: 'nsub', text: g.original }) : null,
+      v.episode ? h('span', { class: 'nsub', text: v.episode }) : null);
+
+    const card = h('article', { class: 'ncard' }, main);
+    main.addEventListener('click', () => startVersion(g, v, card));
+
+    if (g.versions.length > 1) {
+      card.append(h('div', { class: 'vers' }, g.versions.map((x, i) => h('button', {
+        class: 'ver' + (i === 0 ? ' main' : ''), type: 'button',
+        title: x.title,
+        onclick: () => startVersion(g, x, card),
+      }, h('span', { text: x.label }), h('small', { text: fmtBytes(x.size) })))));
+    }
+    if (v.hash && startedHashes.has(v.hash)) { card.classList.add('started'); $('.poster-state', card).textContent = 'Скачивается'; }
+    if (g.poster) setPoster(card, g.poster);
+    noveltyCards.set(g.key, card);
+    return card;
+  }
+
+  async function openNovelty(cat, force) {
+    noveltyCat = cat;
+    const run = ++noveltyRun;
+    $$('.cat').forEach((b) => { const on = b.dataset.cat === cat; b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on)); });
+    noveltyCards.clear();
+    $('#newGrid').replaceChildren();
+    $('#newCount').textContent = '';
+    $('#newEmpty').hidden = true;
+    $('#newLoading').hidden = false;
+    $('#newRefresh').disabled = true;
+    const r = await rin.loadNovelty(cat, !!force);
+    if (run !== noveltyRun) return;
+    $('#newLoading').hidden = true;
+    $('#newRefresh').disabled = false;
+    const box = $('#newEmpty');
+    if (r.error) {
+      box.replaceChildren(h('h2', { text: 'Не удалось загрузить список' }),
+        h('p', { text: `Причина: ${r.error}. Проверьте интернет. Если Rutor закрыт у вашего провайдера, добавьте зеркало или прокси в настройках.` }),
+        h('p', {}, h('button', { class: 'btn', type: 'button', text: 'Повторить', onclick: () => openNovelty(cat, true) })));
+      box.hidden = false;
+      return;
+    }
+    if (!r.groups.length) {
+      box.replaceChildren(h('h2', { text: 'Новинок пока нет' }), h('p', { text: 'В этом разделе не нашлось раздач 2025–2026 годов. Попробуйте обновить список позже.' }));
+      box.hidden = false;
+      return;
+    }
+    $('#newGrid').append(...r.groups.map(noveltyCard));
+    $('#newCount').textContent = `Найдено: ${r.groups.length}. Нажмите на постер, и скачивание начнётся сразу.`;
+  }
+
   // ───────── настройки ─────────
 
   function buildThemeGrid() {
@@ -413,6 +526,7 @@
     loadFonts();
     buildThemeGrid();
     buildFontGrid();
+    buildNoveltyCats();
 
     settings = await rin.getSettings();
     $('#dirPath').textContent = settings.effectiveDir;
@@ -433,6 +547,7 @@
 
     rin.onSearchStatus((s) => { if (s.searchId === activeSearch) setChip(s); });
     rin.onDownloads(renderDownloads);
+    rin.onPoster((d) => { if (d.cat !== noveltyCat) return; const card = noveltyCards.get(d.key); if (card) setPoster(card, d.poster); });
     renderDownloads(await rin.list());
   }
 
