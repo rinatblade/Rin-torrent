@@ -1,0 +1,28 @@
+name: Диагностика WebTorrent
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        wt: [ '1.9.7', '2.5.0', '2.6.3', 'latest' ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Установка webtorrent@${{ matrix.wt }}
+        run: |
+          mkdir probe
+          cd probe
+          npm init -y
+          npm install webtorrent@${{ matrix.wt }} --no-audit --no-fund
+          npm ls webtorrent parse-torrent uint8-util
+          Copy-Item ../scripts/probe.mjs .
+      - name: Проверка закачки
+        working-directory: probe
+        run: node probe.mjs
