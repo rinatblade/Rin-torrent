@@ -189,13 +189,42 @@ if (!app.requestSingleInstanceLock()) {
       onChange: (list) => send('dl:update', list),
     });
     createWindow();
+    if (process.env.RIN_SELFTEST) {
+      downloader.start().then(() => selfTest()).catch((e) => { selfLog('РЕЗУЛЬТАТ: FAIL запуск движка: ' + ((e && e.stack) || e)); app.exit(1); });
+      return;
+    }
     downloader.start().catch((e) => {
       console.error('Не удалось запустить торрент-движок:', e);
       dialog.showErrorBox('Rin-torrent', 'Не удалось запустить торрент-движок:\n' + ((e && e.message) || e));
     });
   });
 
-  app.on('window-all-closed', () => app.quit());
+  // Самопроверка (запуск с RIN_SELFTEST=1): собранное приложение качает первые МБ свободного фильма Sintel.
+  function selfLog(msg) {
+    console.log(msg);
+    try { if (process.env.RIN_SELFTEST_OUT) fs.appendFileSync(process.env.RIN_SELFTEST_OUT, msg + '\n'); } catch { /* нет файла */ }
+  }
+  async function selfTest() {
+    const os = require('os');
+    const { buildMagnet } = require('./src/engine/util');
+    settings = { ...settings, downloadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'rin-app-selftest-')), announce: [] };
+    const t0 = Date.now();
+    const sec = () => ((Date.now() - t0) / 1000).toFixed(0) + 'с';
+    const r = await downloader.add({ title: 'Sintel', magnet: buildMagnet('08ada5a7a6183aae1e09d831df6748d566095a10', 'Sintel') });
+    selfLog('добавлено: ' + JSON.stringify(r));
+    for (let i = 0; i < 110; i++) {
+      await new Promise((res) => setTimeout(res, 1000));
+      const x = downloader.list()[0];
+      if (!x) break;
+      if (x.error) { selfLog('РЕЗУЛЬТАТ: FAIL ' + x.error); return app.exit(1); }
+      if (i % 10 === 9) selfLog(`[${sec()}] пиров ${x.peers}, скачано ${x.downloaded}, данные раздачи: ${x.metadata}`);
+      if (x.downloaded > 3 * 1024 * 1024) { selfLog(`РЕЗУЛЬТАТ: OK скачано ${x.downloaded} байт за ${sec()}, пиров ${x.peers}`); return app.exit(0); }
+    }
+    selfLog('РЕЗУЛЬТАТ: FAIL ничего не скачано за 110 секунд');
+    app.exit(1);
+  }
+
+  app.on('window-all-closed', () => { if (!process.env.RIN_SELFTEST) app.quit(); });
 
   let quitting = false;
   app.on('before-quit', (e) => {

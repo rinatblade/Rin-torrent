@@ -30,7 +30,7 @@ class Downloader {
     this.client.on('error', (e) => { console.error('[webtorrent]', e && e.message); this.log('ОШИБКА клиента: ' + (e && e.message)); });
     this.log('торрент-движок запущен, webtorrent ' + (WebTorrent.VERSION || ''));
     this._load();
-    for (const e of this.entries.values()) if (!e.done) this._attach(e, e.magnet);
+    for (const e of this.entries.values()) if (!e.done && !e.paused && e.magnet) this._attach(e, e.magnet);
     this.timer = setInterval(() => this.onChange(this.list()), 1000);
   }
 
@@ -122,7 +122,7 @@ class Downloader {
 
     if (id) {
       const existing = this.entries.get(id);
-      if (existing && !existing.done) return { duplicate: true, id };
+      if (existing && !existing.done) { if (existing.paused) this.resume(id); return { duplicate: true, id }; }
       if (existing && existing.done) this.entries.delete(id); // перекачать
     }
 
@@ -153,13 +153,32 @@ class Downloader {
     });
   }
 
-  pause(id) { const t = this.torrents.get(id); if (t && !t.paused) t.pause(); this.onChange(this.list()); }
+  // Пауза полностью останавливает торрент (файлы остаются на диске), продолжение проверяет их и качает дальше.
+  pause(id) {
+    const e = this.entries.get(id);
+    const t = this.torrents.get(id);
+    if (!e || e.done || e.paused || !e.magnet) return;
+    if (t) {
+      e.length = t.length || e.length;
+      e.savedDownloaded = t.downloaded;
+      e.savedProgress = t.progress;
+      this.torrents.delete(id);
+      t.destroy();
+    }
+    e.paused = true;
+    this.log(`пауза: ${id}`);
+    this._save();
+    this.onChange(this.list());
+  }
 
   resume(id) {
-    const t = this.torrents.get(id);
-    if (t) { t.resume(); this.onChange(this.list()); return; }
     const e = this.entries.get(id);
-    if (e && !e.done) { this._attach(e, e.magnet); this.onChange(this.list()); }
+    if (!e || e.done || !e.paused || !e.magnet) return;
+    e.paused = false;
+    this.log(`продолжение: ${id}`);
+    this._attach(e, e.magnet);
+    this._save();
+    this.onChange(this.list());
   }
 
   remove(id, deleteFiles) {
@@ -170,7 +189,7 @@ class Downloader {
     if (t) { this.torrents.delete(id); t.destroy({ destroyStore: !!deleteFiles }); }
     this.entries.delete(id);
     this._save();
-    if (deleteFiles && !t && e && e.done && dir && name) this._deleteDownloaded(dir, name);
+    if (deleteFiles && !t && e && dir && name) this._deleteDownloaded(dir, name);
     this.onChange(this.list());
   }
 
@@ -203,11 +222,11 @@ class Downloader {
           dir: e.dir,
           done,
           error: e.error || null,
-          paused: !!(t && t.paused),
+          paused: !!e.paused,
           metadata: t ? !!t.ready : true,
           length: t && t.length ? t.length : e.length,
-          downloaded: done ? e.length : (t ? t.downloaded : 0),
-          progress: done ? 1 : (t ? t.progress : 0),
+          downloaded: done ? e.length : (t ? t.downloaded : (e.savedDownloaded || 0)),
+          progress: done ? 1 : (t ? t.progress : (e.savedProgress || 0)),
           downloadSpeed: t && !done ? t.downloadSpeed : 0,
           uploadSpeed: t ? t.uploadSpeed : 0,
           peers: t ? t.numPeers : 0,
