@@ -8,7 +8,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/engine.test.js",
+    "test": "node --test test/engine.test.js test/custom.test.js",
     "dist": "electron-builder --win --publish never"
   },
   "dependencies": {
@@ -21,21 +21,36 @@
   "build": {
     "appId": "kz.rin.torrent",
     "productName": "Rin-torrent",
-    "directories": { "output": "dist" },
+    "directories": {
+      "output": "dist"
+    },
     "files": [
       "main.js",
       "preload.js",
       "src/**/*",
       "renderer/**/*",
-      "package.json"
+      "package.json",
+      "!scripts/**"
     ],
-    "asarUnpack": [ "**/*.node" ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
     "npmRebuild": false,
     "win": {
       "icon": "build/icon.png",
       "target": [
-        { "target": "nsis", "arch": [ "x64" ] },
-        { "target": "portable", "arch": [ "x64" ] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {

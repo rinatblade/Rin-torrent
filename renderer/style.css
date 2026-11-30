@@ -261,3 +261,13 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
 :root[data-mode="light"] .toast { background: #1d2340; color: #fff; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { background: var(--bad); color: #fff; }
+
+/* ───────── свои трекеры ───────── */
+.ct-row { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--input); border: 1px solid var(--border); }
+.ct-top { display: grid; grid-template-columns: 170px 1fr; gap: 10px; }
+.ct-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ct-result { flex: 1 1 260px; font-size: 13.5px; color: var(--muted); }
+.ct-result.good { color: var(--good); }
+.ct-result.warn { color: var(--text); }
+.ct-result.bad { color: var(--bad); }
+@media (max-width: 700px) { .ct-top { grid-template-columns: 1fr; } .tz-row { grid-template-columns: 1fr; } }

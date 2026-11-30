@@ -7,6 +7,12 @@ const { shortError } = require('./util');
  * Параллельный поиск по всем включённым источникам.
  * onStatus({id, name, group, state: 'loading'|'ok'|'error', count?, error?}) вызывается по мере готовности.
  */
+function withTimeout(promise, ms) {
+  let timer;
+  const t = new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('таймаут'), { name: 'AbortError' })), ms); });
+  return Promise.race([promise, t]).finally(() => clearTimeout(timer));
+}
+
 async function runSearch(query, { fetch, cfg, onStatus }) {
   const providers = buildProviders(cfg);
   const ctx = { fetch, cfg };
@@ -16,7 +22,7 @@ async function runSearch(query, { fetch, cfg, onStatus }) {
 
   const lists = await Promise.all(providers.map(async (p) => {
     try {
-      const items = await p.run(query, ctx);
+      const items = await withTimeout(p.run(query, ctx), 45000);
       notify({ id: p.id, name: p.name, group: p.group, state: 'ok', count: items.length });
       return items;
     } catch (e) {

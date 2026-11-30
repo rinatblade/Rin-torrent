@@ -2,25 +2,8 @@
 
 const { parseSize, decodeEntities, stripTags, btih, buildMagnet, extractTags, formatBytes } = require('./util');
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
-
-async function getText(ctx, url, { timeout = 12000 } = {}) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), timeout);
-  try {
-    const res = await ctx.fetch(url, {
-      signal: ctl.signal,
-      headers: { 'User-Agent': UA, 'Accept-Language': 'ru,en;q=0.8' },
-    });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const buf = Buffer.from(await res.arrayBuffer());
-    const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
-    const cs = (/charset=([\w-]+)/i.exec(ct) || [])[1] || 'utf-8';
-    try { return new TextDecoder(cs).decode(buf); } catch { return buf.toString('utf8'); }
-  } finally {
-    clearTimeout(timer);
-  }
-}
+const { getText } = require('./http');
+const { searchCustom } = require('./custom');
 
 // ───────────────────────── Rutor (РФ) ─────────────────────────
 
@@ -229,6 +212,12 @@ function buildProviders(cfg) {
   if (src.yts !== false) list.push({ id: 'yts', name: 'YTS', group: 'intl', run: searchYts });
   for (const t of cfg.torznab || []) {
     if (t && t.url && /^https?:\/\//i.test(t.url)) list.push(torznabProvider({ name: t.name || 'Jackett', url: t.url }));
+  }
+  for (const t of cfg.customTrackers || []) {
+    if (!t || !t.url) continue;
+    let host = t.url;
+    try { host = new URL(/^https?:\/\//i.test(t.url) ? t.url.replace(/\{q\}/g, 'q') : 'https://' + t.url.replace(/\{q\}/g, 'q')).hostname; } catch { /* оставим как есть */ }
+    list.push({ id: 'custom:' + t.url, name: t.name || host, group: 'custom', run: (q, ctx) => searchCustom(t, q, ctx) });
   }
   return list;
 }

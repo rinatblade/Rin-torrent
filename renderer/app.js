@@ -164,7 +164,7 @@
     dl.addEventListener('click', async () => {
       dl.disabled = true;
       dl.textContent = 'Запускаю…';
-      const res = await rin.add({ title: r.title, magnet: r.magnet, torrentUrl: r.torrentUrl });
+      const res = await rin.add({ title: r.title, magnet: r.magnet, torrentUrl: r.torrentUrl, pageUrl: r.pageUrl });
       if (res.ok) {
         if (r.hash) startedHashes.add(r.hash);
         dl.textContent = res.duplicate ? 'Уже в загрузках' : 'Скачивается';
@@ -233,7 +233,12 @@
       let items;
       if (x.error) items = [h('span', { text: 'Ошибка: ' + x.error })];
       else if (x.done) items = [part('Готово,', fmtBytes(x.length))];
-      else if (!x.metadata) items = [h('span', { text: 'Получаю данные раздачи…' })];
+      else if (!x.metadata) {
+        const slow = x.waited > 60000;
+        items = [h('span', { text: slow
+          ? 'Раздающих пока не нашлось. Подождите ещё или выберите раздачу с большим числом сидов. Если не помогает, разрешите Rin-torrent в брандмауэре Windows и проверьте журнал в настройках.'
+          : 'Ищу раздающих и получаю данные раздачи…' })];
+      }
       else if (x.paused) items = [part('На паузе,', pct), part('скачано', fmtBytes(x.downloaded) + ' из ' + fmtBytes(x.length))];
       else items = [part('', pct), part('скачано', fmtBytes(x.downloaded) + ' из ' + fmtBytes(x.length)),
         part('скорость', fmtSpeed(x.downloadSpeed)), part('осталось', fmtEta(x.eta)), part('пиров', String(x.peers))];
@@ -319,11 +324,66 @@
     seed.checked = settings.seedAfterDone;
     seed.addEventListener('change', () => save({ seedAfterDone: seed.checked }));
 
+    renderCustom();
+    $('#addCustom').addEventListener('click', () => {
+      settings.customTrackers = [...settings.customTrackers, { name: '', url: '', cookie: '' }];
+      renderCustom(true);
+    });
+
+    const announce = $('#announce');
+    announce.value = settings.announce.join('\n');
+    announce.addEventListener('change', async () => {
+      const s2 = await save({ announce: announce.value.split(/\s+/).filter(Boolean) });
+      announce.value = s2.announce.join('\n');
+    });
+    $('#openLog').addEventListener('click', () => rin.openLog());
+
     renderTorznab();
     $('#addTz').addEventListener('click', () => {
       settings.torznab = [...settings.torznab, { name: 'Jackett', url: '' }];
       renderTorznab(true);
     });
+  }
+
+  function renderCustom(focusLast) {
+    const box = $('#customList');
+    box.replaceChildren();
+    const read = () => $$('.ct-row', box).map((r) => ({ name: $('.ct-name', r).value, url: $('.ct-url', r).value, cookie: $('.ct-cookie', r).value }));
+    const commit = () => save({ customTrackers: read() });
+    settings.customTrackers.forEach((t, i) => {
+      const name = h('input', { type: 'text', class: 'ct-name', placeholder: 'Название', value: t.name });
+      const url = h('input', { type: 'text', class: 'ct-url', placeholder: 'rutracker.org или https://сайт.kz/search?q={q}', value: t.url, spellcheck: 'false' });
+      const cookie = h('input', { type: 'text', class: 'ct-cookie', placeholder: 'Cookie (нужен только для закрытых трекеров)', value: t.cookie, spellcheck: 'false' });
+      const result = h('div', { class: 'ct-result' });
+      [name, url, cookie].forEach((el) => el.addEventListener('change', commit));
+      const test = h('button', { class: 'btn small', type: 'button', text: 'Проверить' });
+      test.addEventListener('click', async () => {
+        const row = read()[i];
+        result.className = 'ct-result';
+        result.textContent = 'Проверяю…';
+        test.disabled = true;
+        const r = await rin.testTracker(row, $('#q').value.trim() || 'фильм');
+        test.disabled = false;
+        if (r.ok && r.count) {
+          result.className = 'ct-result good';
+          result.textContent = `Работает: найдено ${r.count}, например «${r.sample}»` + (r.magnets ? '' : '. Прямых magnet-ссылок нет, ссылка возьмётся со страницы раздачи при скачивании.');
+        } else if (r.ok) {
+          result.className = 'ct-result warn';
+          result.textContent = 'Сайт открылся, но раздач не найдено. Попробуйте другое слово или вставьте адрес поиска с {q}.';
+        } else {
+          result.className = 'ct-result bad';
+          result.textContent = 'Не получилось: ' + r.error;
+        }
+      });
+      box.append(h('div', { class: 'ct-row' },
+        h('div', { class: 'ct-top' }, name, url),
+        cookie,
+        h('div', { class: 'ct-bottom' }, test,
+          h('button', { class: 'btn small danger', type: 'button', text: 'Убрать',
+            onclick: async () => { settings.customTrackers.splice(i, 1); await commit(); renderCustom(); } }),
+          result)));
+    });
+    if (focusLast) { const last = $$('.ct-url', box).pop(); if (last) last.focus(); }
   }
 
   function renderTorznab(focusLast) {

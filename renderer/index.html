@@ -90,10 +90,27 @@
           </section>
 
           <section class="panel">
+            <h3>Мои трекеры для поиска</h3>
+            <p class="hint">Впишите адрес торрент-сайта, и Rin-torrent будет искать на нём вместе с остальными. Достаточно главной страницы, например <b>rutracker.org</b> или <b>https://сайт.kz</b>. Если поиск на сайте нестандартный, вставьте адрес поиска, где слово запроса заменено на <b>{q}</b>: <b>https://сайт.kz/search?q={q}</b>.</p>
+            <div id="customList" class="tz-list"></div>
+            <button class="btn" id="addCustom" type="button">Добавить трекер</button>
+            <p class="hint">Cookie нужен только трекерам с входом по логину. Войдите на сайт в браузере, скопируйте Cookie из инструментов разработчика и вставьте в поле.</p>
+          </section>
+
+          <section class="panel">
             <h3>Закрытые трекеры через Jackett или Prowlarr</h3>
             <p class="hint">Так подключаются RuTracker, Kinozal, NNMClub и другие трекеры с логином, а также казахстанские, если они есть в вашем Jackett. Вставьте адрес Torznab-ленты вместе с ключом API.</p>
             <div id="torznabList" class="tz-list"></div>
             <button class="btn" id="addTz" type="button">Добавить индексатор</button>
+          </section>
+          <section class="panel">
+            <h3>Если закачка не стартует</h3>
+            <div class="field-col">
+              <label for="announce">Дополнительные адреса трекеров для закачки, по одному в строке</label>
+              <textarea id="announce" rows="3" spellcheck="false" placeholder="udp://tracker.opentrackr.org:1337/announce"></textarea>
+              <p class="hint">Помогают найти раздающих, если у раздачи мало своих трекеров. Применяются к новым закачкам.</p>
+            </div>
+            <button class="btn" id="openLog" type="button">Открыть журнал закачек</button>
           </section>
         </div>
       </section>

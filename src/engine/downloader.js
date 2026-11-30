@@ -10,7 +10,8 @@ const { btih } = require('./util');
  * незавершённые закачки продолжаются (уже скачанные куски проверяются заново).
  */
 class Downloader {
-  constructor({ fetch, getSettings, getDefaultDir, storeFile, onChange }) {
+  constructor({ fetch, getSettings, getDefaultDir, storeFile, logFile, onChange }) {
+    this.logFile = logFile || '';
     this.fetch = fetch;
     this.getSettings = getSettings;
     this.getDefaultDir = getDefaultDir;
@@ -26,10 +27,25 @@ class Downloader {
     const mod = await import('webtorrent');
     const WebTorrent = mod.default || mod;
     this.client = new WebTorrent({ utp: false });
-    this.client.on('error', (e) => console.error('[webtorrent]', e && e.message));
+    this.client.on('error', (e) => { console.error('[webtorrent]', e && e.message); this.log('ОШИБКА клиента: ' + (e && e.message)); });
+    this.log('торрент-движок запущен, webtorrent ' + (WebTorrent.VERSION || ''));
     this._load();
     for (const e of this.entries.values()) if (!e.done) this._attach(e, e.magnet);
     this.timer = setInterval(() => this.onChange(this.list()), 1000);
+  }
+
+  log(msg) {
+    if (!this.logFile) return;
+    try {
+      fs.mkdirSync(path.dirname(this.logFile), { recursive: true });
+      try { if (fs.statSync(this.logFile).size > 400000) fs.writeFileSync(this.logFile, ''); } catch { /* файла ещё нет */ }
+      fs.appendFileSync(this.logFile, new Date().toISOString() + '  ' + msg + '\n');
+    } catch { /* журнал не критичен */ }
+  }
+
+  _opts(entry) {
+    const announce = (this.getSettings().announce || []).slice();
+    return announce.length ? { path: entry.dir, announce } : { path: entry.dir };
   }
 
   _load() {
@@ -55,8 +71,14 @@ class Downloader {
   }
 
   _attach(entry, source, existing) {
-    const t = existing || this.client.add(source, { path: entry.dir });
+    const t = existing || this.client.add(source, this._opts(entry));
     this.torrents.set(entry.id, t);
+    entry.startedAt = Date.now();
+    this.log(`старт «${entry.title}» (${entry.id}) в ${entry.dir}`);
+    let wires = 0;
+    t.on('wire', () => { wires++; if (wires === 1) this.log(`первый участник найден: ${entry.id}`); });
+    t.on('metadata', () => this.log(`получены данные раздачи: ${entry.id}, файлов ${t.files ? t.files.length : '?'}`));
+    t.on('noPeers', (kind) => this.log(`нет участников (${kind}): ${entry.id}`));
     t.on('ready', () => {
       entry.title = t.name || entry.title;
       entry.length = t.length;
@@ -77,9 +99,10 @@ class Downloader {
     });
     t.on('error', (e) => {
       entry.error = (e && e.message) || 'ошибка торрента';
+      this.log(`ОШИБКА ${entry.id}: ${entry.error}`);
       this._save();
     });
-    t.on('warning', () => { /* предупреждения трекеров нам не интересны */ });
+    t.on('warning', (e) => this.log(`предупреждение ${entry.id}: ${(e && e.message) || e}`));
     return t;
   }
 
@@ -91,7 +114,7 @@ class Downloader {
     let id = btih(item.magnet);
 
     if (!source) {
-      const res = await this.fetch(item.torrentUrl);
+      const res = await this.fetch(item.torrentUrl, item.headers ? { headers: item.headers } : undefined);
       if (!res.ok) throw new Error('не удалось получить .torrent-файл (HTTP ' + res.status + ')');
       source = Buffer.from(await res.arrayBuffer());
       if (source.length < 20 || source[0] !== 0x64) throw new Error('сайт вернул не торрент-файл (возможно, нужна авторизация)');
@@ -114,7 +137,7 @@ class Downloader {
 
     // .torrent-файл без magnet: info-hash узнаём от WebTorrent
     return await new Promise((resolve, reject) => {
-      const t = this.client.add(source, { path: dir });
+      const t = this.client.add(source, this._opts(entry));
       const fail = (e) => reject(e instanceof Error ? e : new Error(String(e)));
       t.once('error', fail);
       t.once('infoHash', () => {
@@ -189,6 +212,7 @@ class Downloader {
           uploadSpeed: t ? t.uploadSpeed : 0,
           peers: t ? t.numPeers : 0,
           eta: t && !done && Number.isFinite(t.timeRemaining) ? t.timeRemaining : 0,
+          waited: t && !done && e.startedAt ? Date.now() - e.startedAt : 0,
         };
       });
   }

@@ -12,6 +12,8 @@ const DEFAULTS = {
   sources: { rutor: true, tpb: true, yts: true },
   rutorHosts: ['rutor.info', 'rutor.is', 'rutor.org'],
   torznab: [],
+  customTrackers: [],
+  announce: [],
   seedAfterDone: false,
 };
 
@@ -40,6 +42,19 @@ function clean(raw) {
       .filter((t) => t && typeof t.url === 'string' && /^https?:\/\//i.test(t.url.trim()))
       .map((t) => ({ name: String(t.name || 'Jackett').trim().slice(0, 40) || 'Jackett', url: t.url.trim().slice(0, 600) }))
       .slice(0, 10);
+  }
+  if (Array.isArray(s.customTrackers)) {
+    out.customTrackers = s.customTrackers
+      .map((t) => ({
+        name: String((t && t.name) || '').trim().slice(0, 40),
+        url: String((t && t.url) || '').trim().slice(0, 500),
+        cookie: String((t && t.cookie) || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 4000),
+      }))
+      .filter((t) => /^(https?:\/\/)?[^\s/]+\.[^\s/]+/i.test(t.url))
+      .slice(0, 20);
+  }
+  if (Array.isArray(s.announce)) {
+    out.announce = [...new Set(s.announce.map((a) => String(a).trim()).filter((a) => /^(udp|https?|wss?):\/\/\S+$/i.test(a)))].slice(0, 30);
   }
   if (typeof s.seedAfterDone === 'boolean') out.seedAfterDone = s.seedAfterDone;
   return out;

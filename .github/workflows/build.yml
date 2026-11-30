@@ -21,6 +21,9 @@ jobs:
         run: npm install
       - name: Проверка движка
         run: npm test
+      - name: Самопроверка закачки (скачивает первые МБ тестового фильма Sintel)
+        continue-on-error: true
+        run: node scripts/selftest-download.js
       - name: Сборка установщика и portable-версии
         run: npm run dist
         env:

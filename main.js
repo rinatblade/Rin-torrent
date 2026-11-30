@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const config = require('./src/engine/config');
 const { runSearch } = require('./src/engine/search');
+const custom = require('./src/engine/custom');
 const { Downloader } = require('./src/engine/downloader');
 
 if (!app.requestSingleInstanceLock()) {
@@ -91,12 +92,50 @@ if (!app.requestSingleInstanceLock()) {
     return { searchId, results, statuses: [...statuses.values()] };
   });
 
+  // Cookie своего трекера, если ссылка ведёт на его сайт
+  const headersFor = (url) => {
+    try {
+      const host = new URL(url).hostname;
+      for (const t of settings.customTrackers) {
+        const th = custom.normalizeBase(t.url).hostname;
+        if (t.cookie && (host === th || host.endsWith('.' + th))) return { Cookie: t.cookie };
+      }
+    } catch { /* не адрес */ }
+    return undefined;
+  };
+
+  ipcMain.handle('tracker:test', async (_e, entry, query) => {
+    try {
+      const cfg = config.clean({ customTrackers: [entry] });
+      const t = cfg.customTrackers[0];
+      if (!t) return { ok: false, error: 'Адрес сайта указан неверно. Пример: rutracker.org или https://сайт/search?q={q}' };
+      custom.clearCache();
+      const items = await custom.searchCustom(t, String(query || 'фильм').slice(0, 100), { fetch: (u, o) => net.fetch(u, o), cfg: settings });
+      const magnets = items.filter((i) => i.magnet).length;
+      return { ok: true, count: items.length, magnets, sample: items[0] ? items[0].title : '' };
+    } catch (e) {
+      return { ok: false, error: require('./src/engine/util').shortError(e) };
+    }
+  });
+
+  ipcMain.handle('log:open', async () => {
+    const f = path.join(app.getPath('userData'), 'rin-torrent.log');
+    if (!fs.existsSync(f)) fs.writeFileSync(f, '');
+    return shell.openPath(f);
+  });
+
   ipcMain.handle('dl:add', async (_e, item) => {
     try {
-      const magnet = item && typeof item.magnet === 'string' && item.magnet.startsWith('magnet:?') ? item.magnet : '';
-      const torrentUrl = item && isHttp(item.torrentUrl) ? item.torrentUrl : '';
+      let magnet = item && typeof item.magnet === 'string' && item.magnet.startsWith('magnet:?') ? item.magnet : '';
+      let torrentUrl = item && isHttp(item.torrentUrl) ? item.torrentUrl : '';
+      if (!magnet && !torrentUrl && item && isHttp(item.pageUrl)) {
+        // у раздачи нет прямой ссылки: открываем её страницу и ищем magnet или .torrent
+        const link = await custom.resolveLink({ fetch: (u, o) => net.fetch(u, o) }, item.pageUrl, headersFor(item.pageUrl) || {});
+        magnet = link.magnet || '';
+        torrentUrl = link.torrentUrl || '';
+      }
       if (!magnet && !torrentUrl) return { ok: false, error: 'у раздачи нет ссылки' };
-      const r = await downloader.add({ title: String(item.title || '').slice(0, 300), magnet, torrentUrl });
+      const r = await downloader.add({ title: String(item.title || '').slice(0, 300), magnet, torrentUrl, headers: torrentUrl ? headersFor(torrentUrl) : undefined });
       return { ok: true, ...r };
     } catch (e) {
       return { ok: false, error: (e && e.message) || 'не удалось начать закачку' };
@@ -146,6 +185,7 @@ if (!app.requestSingleInstanceLock()) {
       getSettings: () => settings,
       getDefaultDir: defaultDir,
       storeFile: path.join(app.getPath('userData'), 'downloads.json'),
+      logFile: path.join(app.getPath('userData'), 'rin-torrent.log'),
       onChange: (list) => send('dl:update', list),
     });
     createWindow();
