@@ -39,6 +39,18 @@
 
       <section id="tab-new" class="tab">
         <div id="newCats" class="cats" role="tablist" aria-label="Разделы новинок"></div>
+        <details class="new-trk" id="newTrk">
+          <summary id="newTrkSummary">Мои трекеры для новинок</summary>
+          <div class="new-trk-body">
+            <p class="hint">Добавьте адрес торрент-сайта, и новинки будут собираться ещё и с него. Достаточно главной страницы, например <b>tracker.example.kz</b>. Фильмы и сериалы раскладываются по разделам по названию раздачи, поэтому изредка карточка может попасть не в тот раздел. Cookie и проверку сайта можно задать в Настройках.</p>
+            <form id="newTrkForm" class="new-trk-form" autocomplete="off">
+              <input id="newTrkName" type="text" placeholder="Название (необязательно)" aria-label="Название трекера">
+              <input id="newTrkUrl" type="text" placeholder="Адрес сайта, например tracker.example.kz" aria-label="Адрес трекера" spellcheck="false">
+              <button class="btn primary" type="submit">Добавить</button>
+            </form>
+            <div id="newTrkList" class="trk-chips"></div>
+          </div>
+        </details>
         <div class="new-bar">
           <span id="newCount" class="muted"></span>
           <button class="btn small ghost" id="newRefresh" type="button">Обновить список</button>

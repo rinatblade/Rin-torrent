@@ -67,8 +67,13 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('settings:get', () => ({ ...settings, effectiveDir: settings.downloadDir || defaultDir() }));
 
   ipcMain.handle('settings:set', async (_e, patch) => {
+    const before = JSON.stringify([settings.customTrackers, settings.rutorHosts, settings.proxy]);
     settings = config.clean({ ...settings, ...(patch && typeof patch === 'object' ? patch : {}) });
     config.save(settingsFile(), settings);
+    if (before !== JSON.stringify([settings.customTrackers, settings.rutorHosts, settings.proxy])) {
+      noveltyLists.clear();
+      novelty.customCache.clear();
+    }
     await applyProxy();
     return { ...settings, effectiveDir: settings.downloadDir || defaultDir() };
   });
@@ -158,7 +163,7 @@ if (!app.requestSingleInstanceLock()) {
         const g = queue.shift();
         const pageUrl = g.versions[0].pageUrl;
         try {
-          const poster = await novelty.resolvePoster(ctx, pageUrl);
+          const poster = await novelty.resolvePoster(ctx, pageUrl, headersFor(pageUrl));
           posterCache[pageUrl] = poster;
           if (poster) { g.poster = poster; send('novelty:poster', { cat: catKey, key: g.key, poster }); }
           savePosterCache();
@@ -173,13 +178,13 @@ if (!app.requestSingleInstanceLock()) {
       const cached = noveltyLists.get(catKey);
       if (!force && cached && Date.now() - cached.at < 15 * 60 * 1000) {
         fillPosters(catKey, cached.groups);
-        return { groups: cached.groups };
+        return { groups: cached.groups, warnings: cached.warnings };
       }
-      const groups = await novelty.loadCategory(catKey, { fetch: (u, o) => net.fetch(u, o), cfg: settings });
+      const { groups, warnings } = await novelty.loadCategory(catKey, { fetch: (u, o) => net.fetch(u, o), cfg: settings });
       for (const g of groups) g.poster = (g.versions[0] && posterCache[g.versions[0].pageUrl]) || '';
-      noveltyLists.set(catKey, { at: Date.now(), groups });
+      noveltyLists.set(catKey, { at: Date.now(), groups, warnings });
       fillPosters(catKey, groups);
-      return { groups };
+      return { groups, warnings };
     } catch (e) {
       return { error: shortError(e) };
     }

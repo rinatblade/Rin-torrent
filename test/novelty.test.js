@@ -74,7 +74,7 @@ test('loadCategory: запросы, склейка повторов, поряд�
     if (u.includes('/search/0/5/000/0/2026')) return ok(page(row('30 Ноя 26', 'Новый фильм (2026) WEB-DL 1080p', 22, '3.5', 8), row('26 Ноя 26', 'Старый конь / Old Horse (2025) WEB-DL 1080p', 21, '3.0', 5)));
     return ok(page());
   };
-  const groups = await nov.loadCategory('ru-movies', { fetch: fake, cfg: { rutorHosts: ['rutor.info', 'rutor.is'] } });
+  const { groups } = await nov.loadCategory('ru-movies', { fetch: fake, cfg: { rutorHosts: ['rutor.info', 'rutor.is'] } });
   assert.deepEqual(groups.map((g) => g.title), ['Новый фильм', 'Старый конь'], 'новее раньше, повтор по info-hash склеен');
   assert.ok(urls.some((u) => u.startsWith('https://rutor.is/browse/0/5/0/0')), 'раздел «Наши фильмы» = 5');
   assert.ok(urls.some((u) => u.startsWith('https://rutor.is/search/0/5/000/0/2025')));
@@ -86,4 +86,67 @@ test('постер: первая внешняя картинка в блоке �
   const html = '<img src="/s/logo.png"><table><tr><td id="details"><img src="http://i84.fastpic.org/big/2016/poster.jpg" /><img src="http://i84.fastpic.org/thumb/x.jpeg" /></td></tr></table>';
   assert.equal(await nov.resolvePoster(mk(html), 'https://rutor.info/torrent/1/x'), 'http://i84.fastpic.org/big/2016/poster.jpg');
   assert.equal(await nov.resolvePoster(mk('<td id="details">нет картинок <img src="/s/i.gif"></td>'), 'https://rutor.info/torrent/1/x'), '');
+});
+
+const GENERIC = (...rows) => `<table>${rows.join('')}</table>`;
+const grow = (n, dn, size, seeds, anchor) => `<tr><td><a href="magnet:?xt=urn:btih:${hx(n)}&amp;dn=${dn}"><img></a><a href="/t/${n}">${anchor}</a></td><td>${size} GB</td><td><span class="seed">${seeds}</span></td></tr>`;
+
+test('классификация раздач со своих трекеров', () => {
+  assert.deepEqual(nov.classify('Дюна: Часть вторая / Dune: Part Two (2026) WEB-DL'), { kind: 'movie', origin: 'foreign' });
+  assert.deepEqual(nov.classify('Слово пацана (2026) WEB-DL 1080p'), { kind: 'movie', origin: 'ru' });
+  assert.deepEqual(nov.classify('Слово пацана [S02] (2026) WEB-DL'), { kind: 'series', origin: 'ru' });
+  assert.deepEqual(nov.classify('Tulsa.King.S04E01.1080p.WEB-DL'), { kind: 'series', origin: 'foreign' });
+  assert.deepEqual(nov.classify('Король Талсы / Tulsa King [04x01-07 из 10] (2026)'), { kind: 'series', origin: 'foreign' });
+  assert.equal(nov.looseYear('Dune.Part.Two.2026.1080p'), '2026');
+  assert.equal(nov.looseYear('Фильм [2025] HDRip'), '2025');
+  assert.equal(nov.looseYear('Blade Runner 2049'), '');
+});
+
+test('свои трекеры: попадают в нужный раздел, склеиваются с Rutor, ошибки уходят в предупреждения', async () => {
+  nov.customCache.clear();
+  const ok = (body) => ({ ok: true, status: 200, headers: { get: () => 'text/html' }, arrayBuffer: async () => Buffer.from(body) });
+  const fake = async (url) => {
+    const u = String(url);
+    if (u.includes('rutor.info')) {
+      if (u.includes('/browse/0/1/')) return ok(page(row('30 Ноя 26', 'Уличный боец / Street Fighter (2026) WEB-DL 1080p', 31, '4.30', 40)));
+      return ok(page());
+    }
+    if (u.includes('kz-tracker.example')) {
+      return ok(GENERIC(
+        grow(41, 'Street.Fighter.2026.720p.WEB-DL', '2.00', 15, 'Street Fighter'),     // тот же фильм: склеится с Rutor
+        grow(42, 'Dune.Part.Two.2026.1080p.WEB-DL', '3.20', 12, 'Dune'),               // новая зарубежная
+        grow(43, 'Слово%20пацана%20(2026)%20WEB-DL', '2.40', 30, 'Слово пацана'),       // российский фильм, не должен попасть в зарубежные
+        grow(44, 'Old.Movie.2019.1080p', '2.40', 30, 'Old'),                           // старое
+      ));
+    }
+    throw new Error('net::ERR_NAME_NOT_RESOLVED');
+  };
+  const cfg = { rutorHosts: ['rutor.info'], customTrackers: [{ name: 'КЗ', url: 'https://kz-tracker.example/s?q={q}' }, { name: 'Мёртвый', url: 'https://dead.example/s?q={q}' }] };
+  const { groups, warnings } = await nov.loadCategory('foreign-movies', { fetch: fake, cfg });
+  const titles = groups.map((g) => g.title).sort();
+  assert.deepEqual(titles, ['Dune Part Two', 'Уличный боец'].sort());
+  const sf = groups.find((g) => g.title === 'Уличный боец');
+  assert.equal(sf.versions.length, 2, 'версия с КЗ-трекера добавлена в карточку Rutor');
+  assert.ok(sf.versions.some((v) => v.custom && v.source === 'КЗ'));
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].source, 'Мёртвый');
+  assert.match(warnings[0].error, /DNS/);
+  const ru = await nov.loadCategory('ru-movies', { fetch: fake, cfg });
+  assert.deepEqual(ru.groups.map((g) => g.title), ['Слово пацана']);
+});
+
+test('карточки со своих трекеров не вытесняются лимитом', () => {
+  const items = [];
+  for (let i = 0; i < 70; i++) items.push({ title: `Фильм номер ${i} (2026) WEB-DL 1080p`, size: 1e9, seeds: 5, peers: 0, date: '30 Ноя 26', magnet: '', torrentUrl: 'http://x/' + i, pageUrl: '', hash: hx(1000 + i), source: 'Rutor', sourceId: '' });
+  items.push({ title: 'Самый редкий фильм (2026) WEB-DL', size: 1e9, seeds: 1, peers: 0, date: '', magnet: '', torrentUrl: 'http://y/1', pageUrl: '', hash: hx(5000), source: 'КЗ', sourceId: 'custom' });
+  const groups = nov.groupReleases(items, 'movie');
+  assert.ok(groups.length > 60);
+  assert.ok(groups.some((g) => g.title === 'Самый редкий фильм'));
+});
+
+test('постер: og:image для чужих сайтов', async () => {
+  const mk = (body) => ({ fetch: async () => ({ ok: true, status: 200, headers: { get: () => '' }, arrayBuffer: async () => Buffer.from(body) }) });
+  const html = '<head><meta property="og:image" content="/img/poster.jpg"></head><body><img src="/logo.png"></body>';
+  assert.equal(await nov.resolvePoster(mk(html), 'https://kz.example/film/1'), 'https://kz.example/img/poster.jpg');
+  assert.equal(await nov.resolvePoster(mk('<body><img src="/logo.png"></body>'), 'https://kz.example/film/1'), '');
 });

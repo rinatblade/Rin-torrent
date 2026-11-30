@@ -288,6 +288,40 @@
       }, h('span', { class: 'cat-title', text: c.title }), h('span', { class: 'cat-sub', text: c.sub })));
     }
     $('#newRefresh').addEventListener('click', () => { if (noveltyCat) openNovelty(noveltyCat, true); });
+    $('#newTrkForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const url = $('#newTrkUrl').value.trim();
+      if (!url) { toast('Впишите адрес сайта', 'error'); $('#newTrkUrl').focus(); return; }
+      const before = settings.customTrackers.length;
+      const s2 = await save({ customTrackers: [...settings.customTrackers, { name: $('#newTrkName').value.trim(), url, cookie: '' }] });
+      if (s2.customTrackers.length === before) { toast('Адрес не похож на адрес сайта. Пример: tracker.example.kz', 'error'); return; }
+      $('#newTrkName').value = '';
+      $('#newTrkUrl').value = '';
+      syncTrackerLists();
+      toast('Трекер добавлен, обновляю новинки');
+      openNovelty(noveltyCat || 'foreign-movies', true);
+    });
+  }
+
+  // список трекеров показывается и в «Новинках», и в настройках: оба вида держим в согласии
+  function syncTrackerLists() {
+    renderNewTrackers();
+    if ($('#customList')) renderCustom();
+  }
+
+  function renderNewTrackers() {
+    const list = settings.customTrackers;
+    $('#newTrkSummary').textContent = list.length ? `Мои трекеры для новинок (${list.length})` : 'Мои трекеры для новинок';
+    $('#newTrkList').replaceChildren(...list.map((t, i) => h('span', { class: 'trk-chip' },
+      h('span', { text: t.name || t.url.replace(/^https?:\/\//i, '').replace(/\/.*$/, '') }),
+      h('button', {
+        type: 'button', title: 'Убрать трекер', 'aria-label': 'Убрать трекер',
+        onclick: async () => {
+          await save({ customTrackers: settings.customTrackers.filter((_, j) => j !== i) });
+          syncTrackerLists();
+          if (noveltyCat) openNovelty(noveltyCat, true);
+        },
+      }, '×'))));
   }
 
   function setPoster(card, url) {
@@ -339,7 +373,7 @@
         class: 'ver' + (i === 0 ? ' main' : ''), type: 'button',
         title: x.title,
         onclick: () => startVersion(g, x, card),
-      }, h('span', { text: x.label }), h('small', { text: fmtBytes(x.size) })))));
+      }, h('span', { text: x.label }), h('small', { text: fmtBytes(x.size) + (x.custom ? ', ' + x.source : '') })))));
     }
     if (v.hash && startedHashes.has(v.hash)) { card.classList.add('started'); $('.poster-state', card).textContent = 'Скачивается'; }
     if (g.poster) setPoster(card, g.poster);
@@ -370,12 +404,13 @@
       return;
     }
     if (!r.groups.length) {
-      box.replaceChildren(h('h2', { text: 'Новинок пока нет' }), h('p', { text: 'В этом разделе не нашлось раздач 2025–2026 годов. Попробуйте обновить список позже.' }));
+      box.replaceChildren(h('h2', { text: 'Новинок пока нет' }), h('p', { text: 'В этом разделе не нашлось раздач 2025–2026 годов. Попробуйте обновить список позже.' + ((r.warnings || []).length ? ' Не ответили: ' + r.warnings.map((w) => `${w.source} (${w.error})`).join(', ') + '.' : '') }));
       box.hidden = false;
       return;
     }
     $('#newGrid').append(...r.groups.map(noveltyCard));
-    $('#newCount').textContent = `Найдено: ${r.groups.length}. Нажмите на постер, и скачивание начнётся сразу.`;
+    const warn = (r.warnings || []).map((w) => `${w.source} (${w.error})`).join(', ');
+    $('#newCount').textContent = `Найдено: ${r.groups.length}. Нажмите на постер, и скачивание начнётся сразу.` + (warn ? ` Не ответили: ${warn}.` : '');
   }
 
   // ───────── настройки ─────────
@@ -462,7 +497,7 @@
     const box = $('#customList');
     box.replaceChildren();
     const read = () => $$('.ct-row', box).map((r) => ({ name: $('.ct-name', r).value, url: $('.ct-url', r).value, cookie: $('.ct-cookie', r).value }));
-    const commit = () => save({ customTrackers: read() });
+    const commit = () => save({ customTrackers: read() }).then((r) => { renderNewTrackers(); return r; });
     settings.customTrackers.forEach((t, i) => {
       const name = h('input', { type: 'text', class: 'ct-name', placeholder: 'Название', value: t.name });
       const url = h('input', { type: 'text', class: 'ct-url', placeholder: 'rutracker.org или https://сайт.kz/search?q={q}', value: t.url, spellcheck: 'false' });
@@ -533,6 +568,7 @@
     applyTheme(settings.theme);
     applyFont(settings.font);
     buildSearchSettings();
+    renderNewTrackers();
 
     showEmpty('Что скачаем?', 'Введите название фильма, сериала, программы или игры. Rin-torrent проверит все включённые трекеры сразу и покажет лучшие раздачи.');
 
