@@ -135,7 +135,7 @@ async function searchYts(q, ctx) {
   let lastErr;
   for (const h of ['yts.mx', 'yts.lt', 'yts.am']) {
     try {
-      const txt = await getText(ctx, `https://${h}/api/v2/list_movies.json?query_term=${encodeURIComponent(q)}&limit=20&sort_by=seeds`);
+      const txt = await getText(ctx, `https://${h}/api/v2/list_movies.json?query_term=${encodeURIComponent(q)}&limit=40&sort_by=seeds`);
       return parseYts(JSON.parse(txt));
     } catch (e) {
       lastErr = e;

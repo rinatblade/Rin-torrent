@@ -7,7 +7,8 @@ const DEFAULTS = {
   theme: 'dark-midnight',
   font: 'Roboto',
   downloadDir: '',
-  resultLimit: 20,
+  v: 2,
+  resultLimit: 40,
   proxy: '',
   sources: { rutor: true, tpb: true, yts: true },
   rutorHosts: ['rutor.info', 'rutor.is', 'rutor.org'],
@@ -24,6 +25,7 @@ function clean(raw) {
   if (typeof s.font === 'string' && s.font.length <= 60) out.font = s.font;
   if (typeof s.downloadDir === 'string') out.downloadDir = s.downloadDir.slice(0, 500);
   if (Number.isFinite(Number(s.resultLimit))) out.resultLimit = Math.min(50, Math.max(5, Math.round(Number(s.resultLimit))));
+  if (s.v !== 2) out.resultLimit = DEFAULTS.resultLimit; // старые настройки: переходим на 40 результатов
   if (typeof s.proxy === 'string') {
     const p = s.proxy.trim().slice(0, 200);
     out.proxy = /^(https?|socks[45]?):\/\/[^\s]+$/i.test(p) ? p : '';

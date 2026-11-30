@@ -114,7 +114,7 @@ test('утилиты', () => {
 });
 
 test('настройки: проверка и значения по умолчанию', () => {
-  const c = config.clean({ theme: 'dark-neon', resultLimit: 999, proxy: 'не прокси', rutorHosts: ['https://rutor.is/x', 'мусор'], torznab: [{ name: 'J', url: 'ftp://x' }, { name: 'ok', url: 'http://h/api?apikey=1' }], sources: { yts: false } });
+  const c = config.clean({ v: 2, theme: 'dark-neon', resultLimit: 999, proxy: 'не прокси', rutorHosts: ['https://rutor.is/x', 'мусор'], torznab: [{ name: 'J', url: 'ftp://x' }, { name: 'ok', url: 'http://h/api?apikey=1' }], sources: { yts: false } });
   assert.equal(c.theme, 'dark-neon');
   assert.equal(c.resultLimit, 50);
   assert.equal(c.proxy, '');
@@ -122,6 +122,8 @@ test('настройки: проверка и значения по умолча
   assert.equal(c.torznab.length, 1);
   assert.equal(c.sources.yts, false);
   assert.equal(c.sources.rutor, true);
-  assert.equal(config.clean(null).resultLimit, 20);
+  assert.equal(config.clean(null).resultLimit, 40);
+  assert.equal(config.clean({ resultLimit: 20 }).resultLimit, 40, 'старый файл настроек без версии переходит на 40');
+  assert.equal(config.clean({ v: 2, resultLimit: 25 }).resultLimit, 25, 'выбранное вручную сохраняется');
   assert.ok(buildProviders(c).length >= 3);
 });

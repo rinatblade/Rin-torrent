@@ -14,6 +14,12 @@ window.RIN_THEMES = [
   { id: 'dark-cosmos', name: 'Космос', mode: 'dark', a: '#05030f', b: '#150a2e', c: '#25104a', p: '#8a5cff', q: '#00c2ff', accent: '#a183ff' },
   { id: 'dark-embers', name: 'Угли', mode: 'dark', a: '#120805', b: '#2a130a', c: '#4a1e0b', p: '#ff7b00', q: '#ffc400', accent: '#ff9a1f' },
   { id: 'dark-violet', name: 'Фиолет', mode: 'dark', a: '#0f0720', b: '#271047', c: '#3d1a6e', p: '#c77dff', q: '#7b2cbf', accent: '#cf8cff' },
+  // ── тёмные строгие: приглушённая палитра, мягкий градиент и медленная анимация ──
+  { id: 'strict-graphite', name: 'Графит', mode: 'dark', group: 'strict', calm: true, a: '#0b0c0f', b: '#15171c', c: '#20232b', p: '#4a5565', q: '#6b7585', accent: '#9fb0c8' },
+  { id: 'strict-steel', name: 'Сталь', mode: 'dark', group: 'strict', calm: true, a: '#070b13', b: '#0f192a', c: '#182943', p: '#2b4a7a', q: '#3b6190', accent: '#74a0d6' },
+  { id: 'strict-obsidian', name: 'Обсидиан', mode: 'dark', group: 'strict', calm: true, a: '#08070c', b: '#13101b', c: '#1f192d', p: '#4b3b6e', q: '#322a4d', accent: '#a99ad9' },
+  { id: 'strict-bronze', name: 'Бронза', mode: 'dark', group: 'strict', calm: true, a: '#0d0a07', b: '#1a140f', c: '#291f17', p: '#8a6a3b', q: '#5d4527', accent: '#d4aa6a' },
+  { id: 'strict-emerald', name: 'Изумруд', mode: 'dark', group: 'strict', calm: true, a: '#050f0d', b: '#0b1b18', c: '#112a25', p: '#1f5e51', q: '#2b7b69', accent: '#62c5aa' },
   // ── светлые ──
   { id: 'light-morning', name: 'Утро', mode: 'light', a: '#fff6e9', b: '#ffe3c2', c: '#ffd1d1', p: '#ffb37a', q: '#ff9aa8', accent: '#e8582f' },
   { id: 'light-mint', name: 'Мята', mode: 'light', a: '#eafaf1', b: '#cdf2e0', c: '#bfe9f5', p: '#7be3b5', q: '#7fd0f0', accent: '#0e9a72' },

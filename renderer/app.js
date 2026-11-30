@@ -61,6 +61,7 @@
     const s = document.documentElement.style;
     s.setProperty('--bg-a', t.a); s.setProperty('--bg-b', t.b); s.setProperty('--bg-c', t.c);
     s.setProperty('--blob1', t.p); s.setProperty('--blob2', t.q); s.setProperty('--accent', t.accent);
+    if (t.calm) s.setProperty('--blob-opacity', '.26'); else s.removeProperty('--blob-opacity');
     document.documentElement.dataset.mode = t.mode;
     $$('.swatch').forEach((el) => el.classList.toggle('active', el.dataset.id === t.id));
   }
@@ -418,7 +419,7 @@
   function buildThemeGrid() {
     for (const t of THEMES) {
       const grad = `linear-gradient(135deg, ${t.a}, ${t.b}, ${t.c})`;
-      $(t.mode === 'dark' ? '#darkThemes' : '#lightThemes').append(
+      $(t.group === 'strict' ? '#strictThemes' : t.mode === 'dark' ? '#darkThemes' : '#lightThemes').append(
         h('button', {
           class: 'swatch', type: 'button', 'data-id': t.id, title: t.name,
           onclick: () => { applyTheme(t.id); save({ theme: t.id }); },

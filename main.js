@@ -38,6 +38,7 @@ if (!app.requestSingleInstanceLock()) {
       minWidth: 920,
       minHeight: 620,
       title: 'Rin-torrent',
+      icon: path.join(__dirname, 'build', 'icon.png'),
       backgroundColor: '#0b1020',
       autoHideMenuBar: true,
       show: false,
