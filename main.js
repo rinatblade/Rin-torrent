@@ -212,7 +212,16 @@ if (!app.requestSingleInstanceLock()) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const buf = Buffer.from(await res.arrayBuffer());
     let img = nativeImage.createFromBuffer(buf);
-    if (img.isEmpty()) throw new Error('не картинка');
+    if (img.isEmpty()) {
+      // формат, который не разбирает nativeImage (webp/avif/svg): отдаём как есть, окно покажет сам
+      const ct = (res.headers.get('content-type') || '').split(';')[0].trim();
+      if (/^image\/(webp|avif|gif|png|jpeg)$/.test(ct) && buf.length < 1.5 * 1024 * 1024) {
+        const raw = `data:${ct};base64,${buf.toString('base64')}`;
+        thumbCache.set(url, raw);
+        return raw;
+      }
+      throw new Error('не картинка (' + (ct || 'тип не указан') + ')');
+    }
     const { width, height } = img.getSize();
     if (width < 60 || height < 60) throw new Error('слишком маленькая (значок)');
     if (width > 320) img = img.resize({ width: 320, quality: 'good' });
