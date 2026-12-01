@@ -35,7 +35,7 @@ jobs:
           $env:RIN_SELFTEST = '1'
           $env:RIN_SELFTEST_OUT = Join-Path $PWD 'app-selftest.txt'
           $p = Start-Process -FilePath 'dist\win-unpacked\Rin-torrent.exe' -PassThru
-          if (-not $p.WaitForExit(170000)) { $p.Kill(); Add-Content $env:RIN_SELFTEST_OUT 'РЕЗУЛЬТАТ: FAIL приложение не завершилось за 170 секунд' }
+          if (-not $p.WaitForExit(290000)) { $p.Kill(); Add-Content $env:RIN_SELFTEST_OUT 'РЕЗУЛЬТАТ: FAIL приложение не завершилось за 290 секунд' }
           if (Test-Path $env:RIN_SELFTEST_OUT) { Get-Content $env:RIN_SELFTEST_OUT } else { Write-Host 'РЕЗУЛЬТАТ: FAIL приложение не записало результат' }
           if (-not ((Test-Path $env:RIN_SELFTEST_OUT) -and (Select-String -Path $env:RIN_SELFTEST_OUT -Pattern 'РЕЗУЛЬТАТ: OK' -Quiet))) { exit 1 }
       - uses: actions/upload-artifact@v4

@@ -238,10 +238,10 @@ if (!app.requestSingleInstanceLock()) {
             posterCache[pageUrl] = url || '';
             savePosterCache();
           }
-          if (!url) continue;
+          if (!url) { downloader && downloader.log('на странице нет картинки: ' + pageUrl); continue; }
           g.poster = await thumbnail(url);
           send('novelty:poster', { cat: catKey, key: g.key, poster: g.poster });
-        } catch (e) { try { console.error('постер:', pageUrl, e && e.message); } catch { /* */ } }
+        } catch (e) { try { console.error('постер:', pageUrl, e && e.message); downloader && downloader.log('постер не загрузился: ' + pageUrl + ' — ' + (e && e.message)); } catch { /* */ } }
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
@@ -352,8 +352,24 @@ if (!app.requestSingleInstanceLock()) {
     console.log(msg);
     try { if (process.env.RIN_SELFTEST_OUT) fs.appendFileSync(process.env.RIN_SELFTEST_OUT, msg + '\n'); } catch { /* нет файла */ }
   }
+  // Интерфейс целиком: открыть «Новинки» и посчитать показанные постеры
+  async function uiPosterTest() {
+    const wc = win.webContents;
+    if (wc.isLoading()) await new Promise((ok) => wc.once('did-finish-load', ok));
+    await wc.executeJavaScript("document.querySelector('[data-tab=new]').click()");
+    let st = { cards: 0, ready: 0 };
+    for (let i = 0; i < 60; i++) {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      st = await wc.executeJavaScript("({cards: document.querySelectorAll('.ncard').length, ready: document.querySelectorAll('.poster-img.ready').length, err: (document.querySelector('#newEmpty')||{}).textContent||''})");
+      if (st.ready >= 3) break;
+    }
+    selfLog(`ПОСТЕРЫ: карточек ${st.cards}, с картинкой ${st.ready} ${st.err ? '(' + String(st.err).slice(0, 120) + ')' : ''}`);
+    selfLog(st.ready >= 3 ? 'ПОСТЕРЫ: OK' : 'ПОСТЕРЫ: FAIL');
+  }
+
   async function selfTest() {
     const os = require('os');
+    try { await uiPosterTest(); } catch (e) { selfLog('ПОСТЕРЫ: FAIL ' + (e && e.message)); }
     const { buildMagnet } = require('./src/engine/util');
     settings = { ...settings, downloadDir: fs.mkdtempSync(path.join(os.tmpdir(), 'rin-app-selftest-')), announce: [] };
     const t0 = Date.now();
