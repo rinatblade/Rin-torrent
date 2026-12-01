@@ -308,6 +308,7 @@
   function syncTrackerLists() {
     renderNewTrackers();
     if ($('#customList')) renderCustom();
+    renderPresets();
   }
 
   function renderNewTrackers() {
@@ -412,6 +413,17 @@
     $('#newGrid').append(...r.groups.map(noveltyCard));
     const warn = (r.warnings || []).map((w) => `${w.source} (${w.error})`).join(', ');
     $('#newCount').textContent = `Найдено: ${r.groups.length}. Нажмите на постер, и скачивание начнётся сразу.` + (warn ? ` Не ответили: ${warn}.` : '');
+    // события «постер готов» могли прийти раньше карточек — докачиваем то, что готово
+    for (let i = 0; i < 12 && run === noveltyRun; i++) {
+      await new Promise((ok) => setTimeout(ok, i === 0 ? 400 : 2500));
+      if (run !== noveltyRun) return;
+      const map = await rin.noveltyPosters(cat);
+      for (const [key, url] of Object.entries(map || {})) {
+        const card = noveltyCards.get(key);
+        if (card && !$('.poster-img.ready', card)) setPoster(card, url);
+      }
+      if (noveltyCards.size && [...noveltyCards.values()].every((c) => $('.poster-img.ready', c))) break;
+    }
   }
 
   // ───────── настройки ─────────
@@ -528,11 +540,34 @@
         h('div', { class: 'ct-top' }, name, url),
         cookie,
         h('div', { class: 'ct-bottom' }, test,
+          h('button', { class: 'btn small', type: 'button', text: 'Открыть сайт', title: 'Войти или пройти проверку на сайте',
+            onclick: () => { const u = read()[i].url; if (u) rin.openTracker(u); } }),
           h('button', { class: 'btn small danger', type: 'button', text: 'Убрать',
             onclick: async () => { settings.customTrackers.splice(i, 1); await commit(); renderCustom(); } }),
           result)));
     });
     if (focusLast) { const last = $$('.ct-url', box).pop(); if (last) last.focus(); }
+  }
+
+  const PRESETS = [
+    { name: 'GTorrent', url: 'https://gtorrent.club/index.php?do=search&subaction=search&story={q}' },
+    { name: 'Fast-Torrent', url: 'http://fast-torrent.ru/search/?keyword={q}' },
+    { name: 'Torrent-Games', url: 'https://torrent-games.games/index.php?do=search&subaction=search&story={q}' },
+    { name: 'RuTracker', url: 'https://rutracker.org/forum/tracker.php?nm={q}' },
+  ];
+  function renderPresets() {
+    const box = $('#presets');
+    if (!box) return;
+    box.replaceChildren(h('span', { class: 'hint', text: 'Быстро добавить:' }), ...PRESETS.map((p) => {
+      const host = new URL(p.url).hostname;
+      const has = settings.customTrackers.some((t) => t.url.includes(host));
+      return h('button', { class: 'btn small', type: 'button', text: (has ? '✓ ' : '+ ') + p.name, disabled: has,
+        onclick: async () => {
+          await save({ customTrackers: [...settings.customTrackers, { name: p.name, url: p.url, cookie: '' }] });
+          syncTrackerLists(); renderPresets();
+          toast(p.name + ' добавлен. Если сайт просит вход, нажмите «Открыть сайт»');
+        } });
+    }));
   }
 
   function renderTorznab(focusLast) {

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, net, session, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, net, session, Menu, clipboard, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const config = require('./src/engine/config');
@@ -93,11 +93,60 @@ if (!app.requestSingleInstanceLock()) {
     if (!query) return { searchId, results: [], statuses: [] };
     const statuses = new Map();
     const results = await runSearch(query, {
-      fetch: (u, o) => net.fetch(u, o),
+      fetch: smartFetch,
+      browserGet,
       cfg: settings,
       onStatus: (s) => { statuses.set(s.id, s); send('search:status', { searchId, ...s }); },
     });
     return { searchId, results, statuses: [...statuses.values()] };
+  });
+
+  // ── Встроенный браузер для сайтов с Cloudflare / входом ──────────
+  // Окно с постоянным разделом cookie: войдите на сайте один раз («Открыть сайт» в
+  // настройках трекера), дальше поиск и скачивание идут уже с вашей сессией.
+  const TRACKER_PART = 'persist:trackers';
+  const trackerHost = (url) => {
+    try {
+      const host = new URL(url).hostname;
+      return settings.customTrackers.some((t) => { const th = custom.normalizeBase(t.url).hostname; return host === th || host.endsWith('.' + th); });
+    } catch { return false; }
+  };
+  async function browserGet(url) {
+    if (!trackerHost(url)) throw new Error('HTTP 403');
+    const w = new BrowserWindow({ show: false, width: 1100, height: 800, webPreferences: { partition: TRACKER_PART, sandbox: true, contextIsolation: true, javascript: true } });
+    w.webContents.setUserAgent(require('./src/engine/http').UA);
+    try {
+      await Promise.race([w.loadURL(url), new Promise((_, rej) => setTimeout(() => rej(new Error('таймаут')), 25000))]).catch((e) => {
+        if (!/ERR_ABORTED/.test(String(e && e.message))) throw e;
+      });
+      let html = '';
+      for (let i = 0; i < 25; i++) {            // проверка Cloudflare занимает несколько секунд
+        html = await w.webContents.executeJavaScript('document.documentElement.outerHTML');
+        const title = w.webContents.getTitle();
+        if (!/just a moment|checking your browser|attention required|проверка|DDoS-Guard/i.test(title + ' ' + html.slice(0, 3000))) break;
+        await new Promise((ok) => setTimeout(ok, 1000));
+      }
+      if (/cf-challenge|Just a moment|cf-turnstile/i.test(html.slice(0, 6000)) && html.length < 60000) throw new Error('сайт просит проверку: нажмите «Открыть сайт» в настройках трекера');
+      return html;
+    } finally {
+      if (!w.isDestroyed()) w.destroy();
+    }
+  }
+  // сайты из списка «своих трекеров» открываем сессией встроенного браузера (cookie входа и Cloudflare)
+  let uaSet = false;
+  const smartFetch = (u, o) => (trackerHost(u) && (uaSet || (uaSet = !!session.fromPartition(TRACKER_PART).setUserAgent(require('./src/engine/http').UA) || true))
+    ? session.fromPartition(TRACKER_PART).fetch(u, { ...(o || {}), credentials: 'include' })
+    : net.fetch(u, o));
+  const mkCtx = () => ({ fetch: smartFetch, cfg: settings, browserGet });
+
+  ipcMain.handle('tracker:open', async (_e, url) => {
+    if (!isHttp(url)) return { ok: false, error: 'нет адреса' };
+    const base = custom.normalizeBase(url);
+    const w = new BrowserWindow({ width: 1100, height: 800, title: 'Rin-torrent — ' + base.hostname, autoHideMenuBar: true, webPreferences: { partition: TRACKER_PART, sandbox: true, contextIsolation: true } });
+    w.webContents.setUserAgent(require('./src/engine/http').UA);
+    w.webContents.setWindowOpenHandler(({ url: u }) => { if (isHttp(u)) w.loadURL(u); return { action: 'deny' }; });
+    w.loadURL(base.origin + '/').catch(() => {});
+    return { ok: true };
   });
 
   // Cookie своего трекера, если ссылка ведёт на его сайт
@@ -118,7 +167,7 @@ if (!app.requestSingleInstanceLock()) {
       const t = cfg.customTrackers[0];
       if (!t) return { ok: false, error: 'Адрес сайта указан неверно. Пример: rutracker.org или https://сайт/search?q={q}' };
       custom.clearCache();
-      const items = await custom.searchCustom(t, String(query || 'фильм').slice(0, 100), { fetch: (u, o) => net.fetch(u, o), cfg: settings });
+      const items = await custom.searchCustom(t, String(query || 'фильм').slice(0, 100), mkCtx());
       const magnets = items.filter((i) => i.magnet).length;
       return { ok: true, count: items.length, magnets, sample: items[0] ? items[0].title : '' };
     } catch (e) {
@@ -154,25 +203,56 @@ if (!app.requestSingleInstanceLock()) {
     }, 1500);
   }
 
+  // Картинку скачивает само приложение (без Referer, любые хосты), сжимает до миниатюры
+  // и отдаёт окну как data: — так не мешают защита от хотлинка и блокировки в окне.
+  const thumbCache = new Map();    // адрес картинки -> data:URL
+  async function thumbnail(url) {
+    if (thumbCache.has(url)) return thumbCache.get(url);
+    const res = await net.fetch(url, { headers: { 'User-Agent': require('./src/engine/http').UA, Accept: 'image/*,*/*;q=0.5' } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const buf = Buffer.from(await res.arrayBuffer());
+    let img = nativeImage.createFromBuffer(buf);
+    if (img.isEmpty()) throw new Error('не картинка');
+    const { width, height } = img.getSize();
+    if (width < 60 || height < 60) throw new Error('слишком маленькая (значок)');
+    if (width > 320) img = img.resize({ width: 320, quality: 'good' });
+    const data = 'data:image/jpeg;base64,' + img.toJPEG(82).toString('base64');
+    if (thumbCache.size > 400) thumbCache.delete(thumbCache.keys().next().value);
+    thumbCache.set(url, data);
+    return data;
+  }
+
   // Постеры подгружаются в фоне по 4 за раз, карточки появляются сразу
   async function fillPosters(catKey, groups) {
     const run = ++posterRun;
     const queue = groups.filter((g) => !g.poster && g.versions[0] && g.versions[0].pageUrl);
-    const ctx = { fetch: (u, o) => net.fetch(u, o), cfg: settings };
+    const ctx = mkCtx();
     const worker = async () => {
       while (queue.length && run === posterRun) {
         const g = queue.shift();
         const pageUrl = g.versions[0].pageUrl;
         try {
-          const poster = await novelty.resolvePoster(ctx, pageUrl, headersFor(pageUrl));
-          posterCache[pageUrl] = poster;
-          if (poster) { g.poster = poster; send('novelty:poster', { cat: catKey, key: g.key, poster }); }
-          savePosterCache();
-        } catch { /* страница не открылась: попробуем при следующем открытии раздела */ }
+          let url = posterCache[pageUrl];
+          if (!url) {
+            url = await novelty.resolvePoster(ctx, pageUrl, headersFor(pageUrl));
+            posterCache[pageUrl] = url || '';
+            savePosterCache();
+          }
+          if (!url) continue;
+          g.poster = await thumbnail(url);
+          send('novelty:poster', { cat: catKey, key: g.key, poster: g.poster });
+        } catch (e) { try { console.error('постер:', pageUrl, e && e.message); } catch { /* */ } }
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
   }
+
+  ipcMain.handle('novelty:posters', (_e, catKey) => {
+    const l = noveltyLists.get(catKey);
+    const out = {};
+    if (l) for (const g of l.groups) if (g.poster) out[g.key] = g.poster;
+    return out;
+  });
 
   ipcMain.handle('novelty:load', async (_e, catKey, force) => {
     try {
@@ -181,8 +261,8 @@ if (!app.requestSingleInstanceLock()) {
         fillPosters(catKey, cached.groups);
         return { groups: cached.groups, warnings: cached.warnings };
       }
-      const { groups, warnings } = await novelty.loadCategory(catKey, { fetch: (u, o) => net.fetch(u, o), cfg: settings });
-      for (const g of groups) g.poster = (g.versions[0] && posterCache[g.versions[0].pageUrl]) || '';
+      const { groups, warnings } = await novelty.loadCategory(catKey, mkCtx());
+      for (const g of groups) { const u = g.versions[0] && posterCache[g.versions[0].pageUrl]; g.poster = (u && thumbCache.get(u)) || ''; }
       noveltyLists.set(catKey, { at: Date.now(), groups, warnings });
       fillPosters(catKey, groups);
       return { groups, warnings };
@@ -197,7 +277,7 @@ if (!app.requestSingleInstanceLock()) {
       let torrentUrl = item && isHttp(item.torrentUrl) ? item.torrentUrl : '';
       if (!magnet && !torrentUrl && item && isHttp(item.pageUrl)) {
         // у раздачи нет прямой ссылки: открываем её страницу и ищем magnet или .torrent
-        const link = await custom.resolveLink({ fetch: (u, o) => net.fetch(u, o) }, item.pageUrl, headersFor(item.pageUrl) || {});
+        const link = await custom.resolveLink(mkCtx(), item.pageUrl, headersFor(item.pageUrl) || {});
         magnet = link.magnet || '';
         torrentUrl = link.torrentUrl || '';
       }
@@ -249,7 +329,7 @@ if (!app.requestSingleInstanceLock()) {
     loadPosterCache();
     await applyProxy();
     downloader = new Downloader({
-      fetch: (u, o) => net.fetch(u, o),
+      fetch: smartFetch,
       getSettings: () => settings,
       getDefaultDir: defaultDir,
       storeFile: path.join(app.getPath('userData'), 'downloads.json'),

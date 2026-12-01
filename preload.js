@@ -27,8 +27,10 @@ contextBridge.exposeInMainWorld('rin', {
   onDownloads: (cb) => on('dl:update', cb),
 
   loadNovelty: (cat, force) => call('novelty:load', cat, force),
+  noveltyPosters: (cat) => call('novelty:posters', cat),
   onPoster: (cb) => on('novelty:poster', cb),
 
+  openTracker: (url) => call('tracker:open', url),
   testTracker: (entry, query) => call('tracker:test', entry, query),
   openLog: () => call('log:open'),
 

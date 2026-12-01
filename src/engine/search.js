@@ -13,9 +13,9 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, t]).finally(() => clearTimeout(timer));
 }
 
-async function runSearch(query, { fetch, cfg, onStatus }) {
+async function runSearch(query, { fetch, cfg, onStatus, browserGet }) {
   const providers = buildProviders(cfg);
-  const ctx = { fetch, cfg };
+  const ctx = { fetch, cfg, browserGet };
   const notify = (s) => { try { onStatus && onStatus(s); } catch { /* UI мог закрыться */ } };
 
   providers.forEach((p) => notify({ id: p.id, name: p.name, group: p.group, state: 'loading' }));

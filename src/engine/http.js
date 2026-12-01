@@ -16,7 +16,11 @@ async function getText(ctx, url, { timeout = 12000, headers = {} } = {}) {
       signal: ctl.signal,
       headers: { 'User-Agent': UA, 'Accept-Language': 'ru,en;q=0.8', ...headers },
     });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (!res.ok) {
+      // Cloudflare / вход: пробуем встроенный браузер (если приложение его даёт)
+      if ([401, 403, 429, 503].includes(res.status) && ctx.browserGet) return await ctx.browserGet(url);
+      throw new Error('HTTP ' + res.status);
+    }
     const buf = Buffer.from(await res.arrayBuffer());
     const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
     const cs = (/charset=([\w-]+)/i.exec(ct) || [])[1] || sniffCharset(buf) || 'utf-8';

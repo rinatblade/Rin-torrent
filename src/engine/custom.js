@@ -16,13 +16,14 @@ const PATTERNS = [
   '/tracker.php?nm={q}',
   '/browse.php?search={q}',
   '/search.php?keywords={q}',
+  '/search/?keyword={q}',
   '/?s={q}',
   '/?search={q}',
   '/torrents.php?search={q}',
   '/search/{q}',
 ];
 
-const FIELD_RE = /^(q|s|search|query|keywords|nm|story|text|searchstring|search_text|find|term)$/i;
+const FIELD_RE = /^(q|s|search|query|keywords?|nm|story|text|searchstring|search_text|find|term)$/i;
 const DL_RE = /(?:\.torrent(?:[?#]|$)|download\.php|dl\.php|\/download\/|\/dl\/|getfile|\/get\/|\bd\.php\?)/i;
 const cache = new Map(); // origin -> найденный шаблон поиска
 
@@ -144,6 +145,26 @@ function parseGeneric(html, baseUrl, source) {
   return out;
 }
 
+/** Запасной разбор для сайтов-«новостей» (DLE): в выдаче только карточки, ссылка и размер — на странице раздачи. */
+function parseCards(html, baseUrl, source) {
+  html = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+  const out = [];
+  const seen = new Set();
+  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const href = (/href=["']([^"']*)/i.exec(m[1]) || [])[1];
+    if (!href || !/\/\d+-[^\/?#]+\.html?$/i.test(href.split('?')[0])) continue;
+    const alt = (/<img\b[^>]*\balt=["']([^"']+)/i.exec(m[2]) || [])[1] || '';
+    const title = (stripTags(m[2]) || decodeEntities(alt)).replace(/\s+/g, ' ').trim();
+    if (title.length < 6 || title.length > 200 || /^(читать|подробнее|скачать|далее|смотреть)/i.test(title)) continue;
+    const pageUrl = abs(href, baseUrl);
+    if (!pageUrl || seen.has(pageUrl)) continue;
+    seen.add(pageUrl);
+    out.push({ sourceId: 'custom', source, title, size: 0, seeds: 0, peers: 0, date: '', magnet: '', hash: '', torrentUrl: '', pageUrl, lazy: true, tags: extractTags(title) });
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
 async function searchCustom(entry, query, ctx) {
   const base = normalizeBase(entry.url);
   const headers = entry.cookie ? { Cookie: entry.cookie } : {};
@@ -152,7 +173,8 @@ async function searchCustom(entry, query, ctx) {
   const attempt = async (tpl) => {
     const url = tpl.replace(/\{q\}/g, enc);
     const html = await getText(ctx, url, { headers });
-    return parseGeneric(html, url, source);
+    const items = parseGeneric(html, url, source);
+    return items.length ? items : parseCards(html, url, source);
   };
 
   if (/\{q\}/.test(entry.url)) {
@@ -187,17 +209,27 @@ async function searchCustom(entry, query, ctx) {
 }
 
 /** Для результата без прямой ссылки: открываем страницу раздачи и ищем magnet или .torrent. */
-async function resolveLink(ctx, pageUrl, headers = {}) {
-  const html = await getText(ctx, pageUrl, { headers });
+function findLink(html, pageUrl) {
   const mag = /href=["'](magnet:[^"']+)/i.exec(html);
   if (mag) return { magnet: decodeEntities(mag[1]) };
   for (const m of html.matchAll(/<a\b[^>]*href=["']([^"']+)["']/gi)) {
     if (!/^(magnet:|javascript:|#)/i.test(m[1]) && DL_RE.test(m[1])) return { torrentUrl: abs(m[1], pageUrl) };
   }
+  return null;
+}
+
+async function resolveLink(ctx, pageUrl, headers = {}) {
+  const html = await getText(ctx, pageUrl, { headers });
+  let found = findLink(html, pageUrl);
+  if (!found && ctx.browserGet) {
+    // ссылка может появляться скриптом: открываем страницу во встроенном браузере
+    try { found = findLink(await ctx.browserGet(pageUrl), pageUrl); } catch { /* остаётся ошибка ниже */ }
+  }
+  if (found) return found;
   throw new Error('на странице раздачи нет ссылки на торрент. Если трекер требует вход, укажите Cookie в настройках трекера');
 }
 
 function cachedTemplate(origin) { return cache.get(origin) || ''; }
 function clearCache() { cache.clear(); }
 
-module.exports = { searchCustom, parseGeneric, discoverFormTemplate, resolveLink, normalizeBase, cachedTemplate, clearCache };
+module.exports = { searchCustom, parseGeneric, parseCards, discoverFormTemplate, resolveLink, normalizeBase, cachedTemplate, clearCache };

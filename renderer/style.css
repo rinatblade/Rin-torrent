@@ -334,3 +334,5 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
 .trk-chip button { width: 22px; height: 22px; border: 0; border-radius: 50%; cursor: pointer; font-size: 16px; line-height: 1; color: var(--text); background: transparent; }
 .trk-chip button:hover { background: var(--card-hover); }
 @media (max-width: 700px) { .new-trk-form { grid-template-columns: 1fr; } }
+
+.presets{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 4px}

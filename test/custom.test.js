@@ -123,3 +123,16 @@ test('свои трекеры попадают в общий поиск и в н
   assert.equal(res[0].source, 'Мой');
   assert.equal(st.filter((s) => s.state === 'ok').length, 1);
 });
+
+test('parseCards: карточки DLE без размера и ссылок — «ленивые» результаты', () => {
+  const html = '<div><a href="/">Главная страница</a><div class="card"><a href="/news/119189-warhammer-dawn-of-war-iv.html"><img src="/p.webp">Warhammer 40000: Dawn of War IV (2026)</a><a href="/news/119189-warhammer-dawn-of-war-iv.html">Читать далее</a></div></div>';
+  const r = custom.parseCards(html, 'https://g.example/index.php?do=search', 'G');
+  assert.equal(r.length, 1);
+  assert.equal(r[0].lazy, true);
+  assert.equal(r[0].pageUrl, 'https://g.example/news/119189-warhammer-dawn-of-war-iv.html');
+});
+
+test('форма с полем keyword распознаётся', () => {
+  const html = '<form action="/search/" method="get"><input name="keyword" value=""></form>';
+  assert.equal(custom.discoverFormTemplate(html, 'http://f.example/'), 'http://f.example/search/?keyword={q}');
+});
