@@ -8,53 +8,62 @@ async function get(url, headers = {}, ms = 25000) {
     const ct = r.headers.get('content-type') || '';
     const cs = (/charset=([\w-]+)/i.exec(ct) || [])[1] || (/charset=["']?([\w-]+)/i.exec(buf.subarray(0, 4000).toString('latin1')) || [])[1] || 'utf-8';
     let text; try { text = new TextDecoder(cs).decode(buf); } catch { text = buf.toString('utf8'); }
-    return { status: r.status, url: r.url, ct, len: buf.length, text };
+    return { status: r.status, url: r.url, ct, len: buf.length, text, headers: Object.fromEntries(r.headers) };
   } catch (e) { return { status: 'ERR ' + e.message, url, text: '', len: 0, ct: '' }; } finally { clearTimeout(t); }
 }
 const short = (s, n = 220) => String(s).replace(/\s+/g, ' ').slice(0, n);
-const links = (html, base, re, max = 8) => [...new Set([...html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>/gi)].map((m) => { try { return new URL(m[1].replace(/&amp;/g, '&'), base).href; } catch { return ''; } }).filter((h) => h && re.test(h)))].slice(0, max);
+const anchors = (html, base) => [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].map((m) => {
+  const href = (/href=["']([^"']*)["']/i.exec(m[1]) || [])[1] || '';
+  let abs = ''; try { abs = new URL(href.replace(/&amp;/g, '&'), base).href; } catch { /* */ }
+  return { href: abs, attrs: m[1], text: m[2].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() };
+});
 
 (async () => {
-  console.log('===== FAST-TORRENT =====');
-  const home = await get('http://fast-torrent.ru/');
-  const form = /<form[^>]*id=["']search_form1["'][\s\S]*?<\/form>/i.exec(home.text);
-  console.log('FORM:', short(form ? form[0] : 'нет', 900));
-  const filmLinks = links(home.text, home.url, /fast-torrent\.ru\/(?!user|kinonews|search|news|forum)[a-z0-9_-]+\/[^\/]+\/?$/i, 12);
-  console.log('ссылки на главной:', filmLinks.join(' | '));
-  for (const u of ['http://fast-torrent.ru/search/?q=%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0', 'http://fast-torrent.ru/search/?text=%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0', 'http://fast-torrent.ru/search/?search=%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0', 'http://fast-torrent.ru/search/?query=%D0%BC%D0%B0%D1%82%D1%80%D0%B8%D1%86%D0%B0']) {
-    const s = await get(u);
-    console.log('SEARCH', u, '->', s.status, s.len, 'title:', short((/<title>([\s\S]*?)<\/title>/i.exec(s.text) || [])[1] || '', 90));
-    const hits = links(s.text, s.url, /fast-torrent\.ru\/[a-z]+\/[^\/]+\/?$/i, 6);
-    console.log('   ссылки:', hits.join(' | '));
-    const m = /<(?:div|li|tr)\b[^>]*class=["'][^"']*(?:film|movie|item|result|search)[^"']*["'][\s\S]{0,900}/i.exec(s.text.slice(s.text.indexOf('<body')));
-    console.log('   фрагмент:', m ? short(m[0], 800) : 'нет');
-  }
-  const film = filmLinks.find((l) => /\/(film|serial|kino|movie|multfilm)/i.test(l)) || filmLinks[0];
-  if (film) {
-    const f = await get(film);
-    console.log('FILM', film, f.status, f.len);
-    console.log('  торрент-ссылки:', links(f.text, f.url, /(torrent|download|magnet|\.torrent|get)/i, 8).join(' | '));
+  console.log('===== FAST-TORRENT: поиск keyword =====');
+  const s = await get('http://fast-torrent.ru/search/?keyword=' + encodeURIComponent('матрица'));
+  console.log('SEARCH:', s.status, s.len, 'итог', s.url);
+  const body = s.text.slice(s.text.indexOf('<body'));
+  const seg = {};
+  for (const a of anchors(body, s.url)) { try { const p = new URL(a.href).pathname.split('/')[1]; seg[p] = (seg[p] || 0) + 1; } catch { /* */ } }
+  console.log('первые сегменты ссылок:', JSON.stringify(seg));
+  const firstFilm = anchors(body, s.url).find((a) => /fast-torrent\.ru\/(film|serial|cartoon|anime|tv|show)[^\/]*\/[^\/]+\/?$/i.test(a.href) || /\/(film|serial)\//i.test(a.href));
+  console.log('первая ссылка на фильм:', firstFilm && firstFilm.href);
+  const i0 = firstFilm ? body.indexOf(firstFilm.href.replace(/^https?:\/\/[^/]+/, '')) : -1;
+  console.log('КОНТЕКСТ КАРТОЧКИ:', short(body.slice(Math.max(0, i0 - 600), i0 + 1100), 1700));
+  if (firstFilm) {
+    const f = await get(firstFilm.href);
+    console.log('\nFILM', firstFilm.href, f.status, f.len);
+    const fb = f.text.slice(f.text.indexOf('<body'));
+    const tl = anchors(fb, f.url).filter((a) => /torrent|download|topic|скачать|magnet/i.test(a.href + ' ' + a.text + ' ' + a.attrs)).slice(0, 12);
+    tl.forEach((a) => console.log('  A', short(a.text, 50), '|', short(a.href, 100), '|', short(a.attrs, 120)));
     console.log('  magnet:', (f.text.match(/magnet:\?[^"'\s<]{10,80}/g) || []).slice(0, 2).join(' | '));
-    console.log('  og:image:', (/property=["']og:image["'][^>]*content=["']([^"']+)/i.exec(f.text) || [])[1]);
-    const idx = f.text.search(/торрент/i);
-    console.log('  контекст «торрент»:', short(f.text.slice(Math.max(0, idx - 300), idx + 500), 800));
+    console.log('  og:image:', (/property=["']og:image["'][^>]*content=["']([^"']+)/i.exec(f.text) || [])[1], '| h1:', short((/<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(f.text) || [])[1] || '', 100));
+    const topic = tl.find((a) => /\/topic\//i.test(a.href));
+    if (topic) {
+      const t = await get(topic.href);
+      console.log('  TOPIC', topic.href, t.status, t.len);
+      anchors(t.text, t.url).filter((a) => /\.torrent|download|magnet|скачать/i.test(a.href + a.text + a.attrs)).slice(0, 8).forEach((a) => console.log('    A', short(a.text, 50), '|', short(a.href, 110)));
+      console.log('    magnet:', (t.text.match(/magnet:\?[^"'\s<]{10,80}/g) || []).slice(0, 2).join(' | '));
+    }
   }
 
-  console.log('\n===== TORRENT-GAMES =====');
-  const s = await get('https://torrent-games.games/index.php?do=search&subaction=search&story=gta');
-  console.log('SEARCH:', s.status, s.len);
-  const gl = links(s.text, s.url, /torrent-games\.games\/[a-z0-9-]+\/\d+-[^"']+\.html$/i, 20);
-  console.log('страницы игр:', gl.slice(0, 6).join(' | '));
-  const sp = s.text.indexOf(gl[0] ? new URL(gl[0]).pathname : 'zzzz');
-  console.log('контекст первой карточки:', short(s.text.slice(Math.max(0, sp - 700), sp + 900), 1500));
-  if (gl[0]) {
-    const g = await get(gl[0]);
-    console.log('GAME', gl[0], g.status, g.len);
-    console.log('  торрент-ссылки:', links(g.text, g.url, /(torrent|download|magnet|\.torrent|get|file)/i, 10).join(' | '));
-    console.log('  magnet:', (g.text.match(/magnet:\?[^"'\s<]{10,80}/g) || []).slice(0, 2).join(' | '));
-    console.log('  og:image:', (/property=["']og:image["'][^>]*content=["']([^"']+)/i.exec(g.text) || [])[1]);
-    const ids = [...g.text.matchAll(/(?:скачать[^<]{0,40}торрент|\.torrent|data-torrent|torrent-file|magnet)/gi)].slice(0, 3).map((m) => short(g.text.slice(Math.max(0, m.index - 250), m.index + 350), 600));
-    ids.forEach((x, i) => console.log('  КОНТЕКСТ', i, x));
-    console.log('  требует вход (скачивание):', /только для зарегистрированных|войдите|авторизуйтесь/i.test(g.text));
+  console.log('\n===== TORRENT-GAMES: страница игры =====');
+  const g = await get('https://torrent-games.games/news/119189-warhammer-40000-dawn-of-war-iv-4-2026.html');
+  console.log('GAME', g.status, g.len);
+  const ga = anchors(g.text, g.url).filter((a) => /скачать|download|torrent|торрент|magnet|load\/|engine\/|\.torrent|file/i.test(a.text + ' ' + a.href + ' ' + a.attrs));
+  ga.filter((a) => !/\/forum\//.test(a.href)).slice(0, 25).forEach((a) => console.log('  A', short(a.text, 50), '|', short(a.href, 110), '|', short(a.attrs, 140)));
+  for (const re of [/data-(?:torrent|download|file|href|url|id)=["'][^"']+["']/gi, /onclick=["'][^"']*(?:torrent|download|magnet)[^"']*["']/gi, /\/engine\/download\.php\?[^"'\s<]+/gi, /\/engine\/ajax\/[^"'\s<]*/gi, /[^"'\s<]+\.torrent\b/gi]) {
+    const found = [...new Set(g.text.match(re) || [])].slice(0, 6);
+    console.log('  паттерн', String(re).slice(0, 50), '->', found.join(' | ') || '—');
+  }
+  const k = g.text.search(/скачать торрент|Скачать игру|torrent-button|btn-download|download-btn/i);
+  console.log('  контекст кнопки:', k >= 0 ? short(g.text.slice(Math.max(0, k - 400), k + 700), 1100) : 'не найден');
+  const poster = [...g.text.matchAll(/<img\b[^>]*(?:class=["'][^"']*(?:poster|cover|full|story)[^"']*["'])[^>]*>/gi)].slice(0, 3).map((m) => short(m[0], 220));
+  poster.forEach((p) => console.log('  IMG', p));
+
+  console.log('\n===== GTORRENT.CLUB / RUTRACKER через заголовки =====');
+  for (const u of ['https://gtorrent.club/', 'https://rutracker.org/forum/tracker.php?nm=matrix']) {
+    const r = await get(u);
+    console.log(u, r.status, 'cf-mitigated=', r.headers && r.headers['cf-mitigated'], 'server=', r.headers && r.headers.server);
   }
 })().catch((e) => console.log('ОШИБКА ПРОБЫ', e && e.stack || e));
